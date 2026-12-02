@@ -5,6 +5,7 @@
 
 #include <ATen/cpu/vec/vec.h>
 #include <c10/util/irange.h>
+#include <torch/headeronly/cpu/vec/functional_base.h>
 
 namespace at {
 namespace detail {

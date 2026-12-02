@@ -131,7 +131,8 @@ class VecMask {
       return static_cast<bool>(b);
     } else {
       using int_t = int_same_size_t<T>;
-      return b ? c10::bit_cast<T>(static_cast<int_t>(-1)) : static_cast<T>(0);
+      return b ? torch::headeronly::bit_cast<T>(static_cast<int_t>(-1))
+               : static_cast<T>(0);
     }
   }
 
@@ -179,7 +180,7 @@ class VecMask {
 #ifndef __msvc_cl__
 #pragma unroll
 #endif
-    for (const auto i : c10::irange(count)) {
+    for (const auto i : torch::headeronly::irange(count)) {
       mask[i] = value_to_mask(b[i]);
     }
     return VectorizedN<T, N>(VectorizedN<T, N>::loadu(mask, count));
