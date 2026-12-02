@@ -11,7 +11,7 @@ namespace at::vec {
 
 // slow path
 template <typename scalar_t, typename Op>
-inline scalar_t vec_reduce_all(
+C10_HIDDEN inline scalar_t vec_reduce_all(
     const Op& vec_fun,
     vec::Vectorized<scalar_t> acc_vec,
     int64_t size) {
@@ -30,7 +30,7 @@ inline scalar_t vec_reduce_all(
 
 template <typename scalar_t, typename Op>
 struct VecReduceAllSIMD {
-  static inline scalar_t apply(
+  C10_HIDDEN static inline scalar_t apply(
       const Op& vec_fun,
       const Vectorized<scalar_t>& acc_vec) {
     return vec_reduce_all(vec_fun, acc_vec, Vectorized<scalar_t>::size());
@@ -38,7 +38,7 @@ struct VecReduceAllSIMD {
 };
 
 template <typename scalar_t, typename Op>
-inline scalar_t vec_reduce_all(
+C10_HIDDEN inline scalar_t vec_reduce_all(
     const Op& vec_fun,
     const Vectorized<scalar_t>& acc_vec) {
   return VecReduceAllSIMD<scalar_t, Op>::apply(vec_fun, acc_vec);

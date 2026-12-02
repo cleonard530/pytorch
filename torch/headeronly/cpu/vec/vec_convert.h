@@ -16,7 +16,7 @@ template <
     int src_n,
     typename Enabled = void>
 struct VecConvert {
-  static inline VectorizedN<dst_t, dst_n> apply(
+  C10_HIDDEN static inline VectorizedN<dst_t, dst_n> apply(
       const VectorizedN<src_t, src_n>& src) {
     constexpr int count = std::min(
         VectorizedN<src_t, src_n>::size(), VectorizedN<dst_t, dst_n>::size());
@@ -45,7 +45,7 @@ template <
     typename =
         std::enable_if_t<is_integer_v<dst_t> && is_floating_point_v<src_t>>>
 struct VecRoundConvert {
-  static inline VectorizedN<dst_t, dst_n> apply(
+  C10_HIDDEN static inline VectorizedN<dst_t, dst_n> apply(
       const VectorizedN<src_t, src_n>& src) {
     constexpr int count = std::min(
         VectorizedN<src_t, src_n>::size(), VectorizedN<dst_t, dst_n>::size());
@@ -71,32 +71,32 @@ struct VecConvert<
     src_t,
     src_n,
     std::enable_if_t<std::is_same_v<dst_t, src_t> && dst_n == src_n>> {
-  static inline VectorizedN<dst_t, dst_n> apply(
+  C10_HIDDEN static inline VectorizedN<dst_t, dst_n> apply(
       const VectorizedN<src_t, src_n>& src) {
     return src;
   }
 };
 
 template <typename dst_t, typename src_t>
-inline std::enable_if_t<std::is_same_v<dst_t, src_t>, Vectorized<src_t>> convert(
+C10_HIDDEN inline std::enable_if_t<std::is_same_v<dst_t, src_t>, Vectorized<src_t>> convert(
     const Vectorized<src_t>& src) {
   return src;
 }
 
 template <typename dst_t, typename src_t>
-inline std::enable_if_t<std::is_same_v<dst_t, src_t>, Vectorized<src_t>>
+C10_HIDDEN inline std::enable_if_t<std::is_same_v<dst_t, src_t>, Vectorized<src_t>>
 round_convert(const Vectorized<src_t>& src) {
   return src;
 }
 
 template <typename dst_t, typename src_t>
-inline std::enable_if_t<!std::is_same_v<dst_t, src_t>, Vectorized<dst_t>>
+C10_HIDDEN inline std::enable_if_t<!std::is_same_v<dst_t, src_t>, Vectorized<dst_t>>
 convert(const Vectorized<src_t>& src) {
   return VecConvert<dst_t, 1, src_t, 1>::apply(src);
 }
 
 template <typename dst_t, typename src_t>
-inline std::enable_if_t<!std::is_same_v<dst_t, src_t>, Vectorized<dst_t>>
+C10_HIDDEN inline std::enable_if_t<!std::is_same_v<dst_t, src_t>, Vectorized<dst_t>>
 round_convert(const Vectorized<src_t>& src) {
   return VecRoundConvert<dst_t, 1, src_t, 1>::apply(src);
 }
@@ -107,7 +107,7 @@ template <
     typename src_t,
     int src_n,
     std::enable_if_t<dst_n != 1, int> = 0>
-inline VectorizedN<dst_t, dst_n> convert(const VectorizedN<src_t, src_n>& src) {
+C10_HIDDEN inline VectorizedN<dst_t, dst_n> convert(const VectorizedN<src_t, src_n>& src) {
   return VecConvert<dst_t, dst_n, src_t, src_n>::apply(src);
 }
 
@@ -117,7 +117,7 @@ template <
     typename src_t,
     int src_n,
     std::enable_if_t<dst_n != 1, int> = 0>
-inline VectorizedN<dst_t, dst_n> round_convert(
+C10_HIDDEN inline VectorizedN<dst_t, dst_n> round_convert(
     const VectorizedN<src_t, src_n>& src) {
   return VecRoundConvert<dst_t, dst_n, src_t, src_n>::apply(src);
 }
@@ -129,7 +129,7 @@ template <
     int src_n,
     bool keep = false,
     std::enable_if_t<dst_n == 1, int> = 0>
-inline std::conditional_t<keep, VectorizedN<dst_t, 1>, Vectorized<dst_t>>
+C10_HIDDEN inline std::conditional_t<keep, VectorizedN<dst_t, 1>, Vectorized<dst_t>>
 convert(const VectorizedN<src_t, src_n>& src) {
   return VecConvert<dst_t, dst_n, src_t, src_n>::apply(src);
 }
@@ -141,7 +141,7 @@ template <
     int src_n,
     bool keep = false,
     std::enable_if_t<dst_n == 1, int> = 0>
-inline std::conditional_t<keep, VectorizedN<dst_t, 1>, Vectorized<dst_t>>
+C10_HIDDEN inline std::conditional_t<keep, VectorizedN<dst_t, 1>, Vectorized<dst_t>>
 round_convert(const VectorizedN<src_t, src_n>& src) {
   return VecRoundConvert<dst_t, dst_n, src_t, src_n>::apply(src);
 }
@@ -154,7 +154,7 @@ template <typename T>
 using VecConvertFloatType = std::enable_if_t<is_reduced_floating_point_v<T>, float>;
 
 template <typename T, std::enable_if_t<is_reduced_floating_point_v<T>, int> = 0>
-inline std::tuple<
+C10_HIDDEN inline std::tuple<
     Vectorized<VecConvertFloatType<T>>,
     Vectorized<VecConvertFloatType<T>>>
 convert_to_float(const Vectorized<T>& src) {
@@ -164,7 +164,7 @@ convert_to_float(const Vectorized<T>& src) {
 }
 
 template <typename T, std::enable_if_t<is_reduced_floating_point_v<T>, int> = 0>
-inline Vectorized<T> convert_from_float(
+C10_HIDDEN inline Vectorized<T> convert_from_float(
     const Vectorized<float>& lo,
     const Vectorized<float>& hi) {
   return convert<T, 1>(VectorizedN<VecConvertFloatType<T>, 2>(lo, hi));

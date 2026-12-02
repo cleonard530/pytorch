@@ -29,8 +29,8 @@ class VectorizedN {
   using value_type = T;
   using size_type = int;
 
-  static constexpr size_type size_T = sizeof(T);
-  static constexpr size_type size() {
+  C10_HIDDEN static constexpr size_type size_T = sizeof(T);
+  C10_HIDDEN static constexpr size_type size() {
     return Vectorized<T>::size() * N;
   }
 
@@ -42,20 +42,20 @@ class VectorizedN {
   // variadic constructor, operator T*, as_bytes, zero_mask
 
 #define VECTORIZEDN_DEFINE_UNARY_OP(op)                             \
-  VectorizedN<T, N> op() const {                                    \
+  C10_HIDDEN VectorizedN<T, N> op() const {                         \
     return unary_op([](const Vectorized<T>& a) { return a.op(); }); \
   }
 
-#define VECTORIZEDN_DEFINE_BINARY_OP(op)                            \
-  VectorizedN<T, N> op(const VectorizedN<T, N>& other) const {      \
-    return binary_op(                                               \
-        other, [](const Vectorized<T>& a, const Vectorized<T>& b) { \
-          return a.op(b);                                           \
-        });                                                         \
+#define VECTORIZEDN_DEFINE_BINARY_OP(op)                                  \
+  C10_HIDDEN VectorizedN<T, N> op(const VectorizedN<T, N>& other) const { \
+    return binary_op(                                                     \
+        other, [](const Vectorized<T>& a, const Vectorized<T>& b) {       \
+          return a.op(b);                                                 \
+        });                                                               \
   }
 
   template <typename Op>
-  inline VectorizedN<T, N> unary_op(Op op) const {
+  C10_HIDDEN inline VectorizedN<T, N> unary_op(Op op) const {
     VectorizedN<T, N> result;
 #ifndef _MSC_VER
 #pragma unroll
@@ -67,7 +67,7 @@ class VectorizedN {
   }
 
   template <typename Op>
-  inline VectorizedN<T, N> binary_op(const VectorizedN<T, N>& other, Op op)
+  C10_HIDDEN inline VectorizedN<T, N> binary_op(const VectorizedN<T, N>& other, Op op)
       const {
     VectorizedN<T, N> result;
 #ifndef _MSC_VER
@@ -80,7 +80,7 @@ class VectorizedN {
   }
 
   template <typename Op>
-  inline VectorizedN<T, N> ternary_op(
+  C10_HIDDEN inline VectorizedN<T, N> ternary_op(
       const VectorizedN<T, N>& other,
       const VectorizedN<T, N>& other2,
       Op op) const {
@@ -94,36 +94,36 @@ class VectorizedN {
     return result;
   }
 
-  VectorizedN() = default;
+  C10_HIDDEN VectorizedN() = default;
 
-  explicit VectorizedN(T val) {
+  C10_HIDDEN explicit VectorizedN(T val) {
     for (const auto i : torch::headeronly::irange(N)) {
       values[i] = Vectorized<T>(val);
     }
   }
 
   template <int L = N, typename std::enable_if_t<L == 1, int> = 0>
-  VectorizedN(const Vectorized<T>& val) : values({val}) {}
+  C10_HIDDEN VectorizedN(const Vectorized<T>& val) : values({val}) {}
 
   template <int L = N, typename std::enable_if_t<L == 2, int> = 0>
-  VectorizedN(const Vectorized<T>& val_0, const Vectorized<T>& val_1)
+  C10_HIDDEN VectorizedN(const Vectorized<T>& val_0, const Vectorized<T>& val_1)
       : values({val_0, val_1}) {}
 
   template <int L = N, typename std::enable_if_t<L == 1, int> = 0>
-  inline operator Vectorized<T>() const {
+  C10_HIDDEN inline operator Vectorized<T>() const {
     return values[0];
   }
 
-  inline const Vectorized<T>& operator[](int i) const {
+  C10_HIDDEN inline const Vectorized<T>& operator[](int i) const {
     return values[i];
   }
 
-  inline Vectorized<T>& operator[](int i) {
+  C10_HIDDEN inline Vectorized<T>& operator[](int i) {
     return values[i];
   }
 
   template <int64_t mask>
-  static VectorizedN<T, N> blend(
+  C10_HIDDEN static VectorizedN<T, N> blend(
       const VectorizedN<T, N>& a,
       const VectorizedN<T, N>& b) {
     VectorizedN<T, N> result;
@@ -134,7 +134,7 @@ class VectorizedN {
     return result;
   }
 
-  static VectorizedN<T, N> blendv(
+  C10_HIDDEN static VectorizedN<T, N> blendv(
       const VectorizedN<T, N>& a,
       const VectorizedN<T, N>& b,
       const VectorizedN<T, N>& mask) {
@@ -147,7 +147,7 @@ class VectorizedN {
   }
 
   template <typename step_t>
-  static VectorizedN<T, N> arange(
+  C10_HIDDEN static VectorizedN<T, N> arange(
       T base = static_cast<T>(0),
       step_t step = static_cast<step_t>(1)) {
     VectorizedN<T, N> result;
@@ -158,7 +158,7 @@ class VectorizedN {
     return result;
   }
 
-  static VectorizedN<T, N> set(
+  C10_HIDDEN static VectorizedN<T, N> set(
       const VectorizedN<T, N>& a,
       const VectorizedN<T, N>& b,
       int64_t count = size()) {
@@ -177,7 +177,7 @@ class VectorizedN {
     return result;
   }
 
-  static VectorizedN<T, N> loadu(const void* ptr) {
+  C10_HIDDEN static VectorizedN<T, N> loadu(const void* ptr) {
     VectorizedN<T, N> result;
     for (const auto i : torch::headeronly::irange(N)) {
       result.values[i] = Vectorized<T>::loadu(ptr);
@@ -186,7 +186,7 @@ class VectorizedN {
     return result;
   }
 
-  static VectorizedN<T, N> loadu(const void* ptr, int64_t count) {
+  C10_HIDDEN static VectorizedN<T, N> loadu(const void* ptr, int64_t count) {
     VectorizedN<T, N> result;
     for (const auto i : torch::headeronly::irange(N)) {
       if (count > 0) {
@@ -201,14 +201,14 @@ class VectorizedN {
     return result;
   }
 
-  void store(void* ptr) const {
+  C10_HIDDEN void store(void* ptr) const {
     for (const auto i : torch::headeronly::irange(N)) {
       values[i].store(ptr);
       ptr = static_cast<T*>(ptr) + Vectorized<T>::size();
     }
   }
 
-  void store(void* ptr, int count) const {
+  C10_HIDDEN void store(void* ptr, int count) const {
     for (const auto i : torch::headeronly::irange(N)) {
       values[i].store(ptr, std::min(count, (int)Vectorized<T>::size()));
       ptr = static_cast<T*>(ptr) + Vectorized<T>::size();
@@ -219,7 +219,7 @@ class VectorizedN {
     }
   }
 
-  bool has_inf_nan() const {
+  C10_HIDDEN bool has_inf_nan() const {
     for (const auto i : torch::headeronly::irange(N)) {
       if (values[i].has_inf_nan()) {
         return true;
@@ -228,7 +228,7 @@ class VectorizedN {
     return false;
   }
 
-  VectorizedN<T, N> map(T (*const f)(T)) const {
+  C10_HIDDEN VectorizedN<T, N> map(T (*const f)(T)) const {
     VectorizedN<T, N> result;
     for (const auto i : torch::headeronly::irange(N)) {
       result.values[i] = values[i].map(f);
@@ -236,7 +236,7 @@ class VectorizedN {
     return result;
   }
 
-  VectorizedN<T, N> map(T (*const f)(const T&)) const {
+  C10_HIDDEN VectorizedN<T, N> map(T (*const f)(const T&)) const {
     VectorizedN<T, N> result;
     for (const auto i : torch::headeronly::irange(N)) {
       result.values[i] = values[i].map(f);
@@ -313,15 +313,15 @@ class VectorizedN {
 #undef VECTORIZEDN_DEFINE_BINARY_OP
 };
 
-#define VECTORIZEDN_DEFINE_UNARY_OP_GLOBAL(op)                       \
-  template <typename T, int N>                                       \
-  inline VectorizedN<T, N> op(const VectorizedN<T, N>& a) {          \
-    return a.unary_op([](const Vectorized<T>& a) { return op(a); }); \
+#define VECTORIZEDN_DEFINE_UNARY_OP_GLOBAL(op)                         \
+  template <typename T, int N>                                         \
+  C10_HIDDEN inline VectorizedN<T, N> op(const VectorizedN<T, N>& a) { \
+    return a.unary_op([](const Vectorized<T>& a) { return op(a); });   \
   }
 
 #define VECTORIZEDN_DEFINE_BINARY_OP_GLOBAL(op)                                \
   template <typename T, int N>                                                 \
-  inline VectorizedN<T, N> op(                                                 \
+  C10_HIDDEN inline VectorizedN<T, N> op(                                      \
       const VectorizedN<T, N>& a, const VectorizedN<T, N>& b) {                \
     return a.binary_op(b, [](const Vectorized<T>& a, const Vectorized<T>& b) { \
       return op(a, b);                                                         \
@@ -330,7 +330,7 @@ class VectorizedN {
 
 #define VECTORIZEDN_DEFINE_TERNARY_OP_GLOBAL(op)             \
   template <typename T, int N>                               \
-  inline VectorizedN<T, N> op(                               \
+  C10_HIDDEN inline VectorizedN<T, N> op(                    \
       const VectorizedN<T, N>& a,                            \
       const VectorizedN<T, N>& b,                            \
       const VectorizedN<T, N>& c) {                          \
@@ -344,7 +344,7 @@ class VectorizedN {
 
 #define VECTORIZEDN_DEFINE_BINARY_OP_INPLACE_GLOBAL(op)                     \
   template <typename T, int N>                                              \
-  inline VectorizedN<T, N>& op(                                             \
+  C10_HIDDEN inline VectorizedN<T, N>& op(                                  \
       VectorizedN<T, N>& a, const VectorizedN<T, N>& b) {                   \
     a = a.binary_op(b, [](const Vectorized<T>& a, const Vectorized<T>& b) { \
       return op(a, b);                                                      \
@@ -382,10 +382,11 @@ VECTORIZEDN_DEFINE_BINARY_OP_INPLACE_GLOBAL(operator>>=)
 
 #undef VECTORIZEDN_DEFINE_UNARY_OP_GLOBAL
 #undef VECTORIZEDN_DEFINE_BINARY_OP_GLOBAL
+#undef VECTORIZEDN_DEFINE_TERNARY_OP_GLOBAL
 #undef VECTORIZEDN_DEFINE_BINARY_OP_INPLACE_GLOBAL
 
 template <typename T, int N, typename OpVec>
-inline T vec_reduce_all(const OpVec& vec_fun, VectorizedN<T, N> acc_vec) {
+C10_HIDDEN inline T vec_reduce_all(const OpVec& vec_fun, VectorizedN<T, N> acc_vec) {
   Vectorized<T> vec_result = acc_vec[0];
   for (const auto i : torch::headeronly::irange(1, N)) {
     vec_result = vec_fun(vec_result, acc_vec[i]);
@@ -394,7 +395,7 @@ inline T vec_reduce_all(const OpVec& vec_fun, VectorizedN<T, N> acc_vec) {
 }
 
 template <typename T, int N>
-std::ostream& operator<<(std::ostream& stream, const VectorizedN<T, N>& vec_n) {
+C10_HIDDEN std::ostream& operator<<(std::ostream& stream, const VectorizedN<T, N>& vec_n) {
   stream << "vec_n[";
   for (const auto i : torch::headeronly::irange(N)) {
     if (i != 0) {

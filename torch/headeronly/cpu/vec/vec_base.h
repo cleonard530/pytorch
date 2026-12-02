@@ -98,6 +98,8 @@ Windows llvm will not have this definition.
 #endif // CPU_CAPABILITY_AVX512
 
 // See Note [CPU_CAPABILITY namespace]
+// Keep the ATen type visible for ISA specializations. Hide the inline
+// implementations exposed through the header-only aliases below.
 namespace at::vec::inline CPU_CAPABILITY {
 // Half and BFloat16 should be treated as floating point.
 template <typename T>
@@ -109,10 +111,10 @@ struct is_floating_point
               std::is_same_v<T, torch::headeronly::BFloat16>> {};
 
 template <typename T>
-constexpr bool is_floating_point_v = is_floating_point<T>::value;
+C10_HIDDEN constexpr bool is_floating_point_v = is_floating_point<T>::value;
 
 template <typename T>
-constexpr bool is_integer_v = std::is_integral_v<T>;
+C10_HIDDEN constexpr bool is_integer_v = std::is_integral_v<T>;
 
 template <typename T>
 struct is_reduced_floating_point
@@ -122,7 +124,7 @@ struct is_reduced_floating_point
               std::is_same_v<T, torch::headeronly::BFloat16>> {};
 
 template <typename T>
-constexpr bool is_reduced_floating_point_v =
+C10_HIDDEN constexpr bool is_reduced_floating_point_v =
     is_reduced_floating_point<T>::value;
 
 template <typename T>
@@ -133,7 +135,7 @@ struct is_8bit_integer
 };
 
 template <typename T>
-constexpr bool is_8bit_integer_v = is_8bit_integer<T>::value;
+C10_HIDDEN constexpr bool is_8bit_integer_v = is_8bit_integer<T>::value;
 
 template <size_t n>
 struct int_of_size;
@@ -172,7 +174,7 @@ struct is_vec_specialized_for : std::bool_constant<false> {
 };
 
 template <typename T>
-constexpr bool is_vec_specialized_for_v = is_vec_specialized_for<T>::value;
+C10_HIDDEN constexpr bool is_vec_specialized_for_v = is_vec_specialized_for<T>::value;
 
 // The result of comparing two Vectorized<T>. On SVE it is a predicate
 // register, which compares produce and selects consume directly; elsewhere it
@@ -202,35 +204,35 @@ struct Vectorized {
   using value_type = T;
   using size_type = int;
 
-  static constexpr size_type kSize = VECTOR_WIDTH / sizeof(T);
-  static constexpr size_type size() {
+  C10_HIDDEN static constexpr size_type kSize = VECTOR_WIDTH / sizeof(T);
+  C10_HIDDEN static constexpr size_type size() {
     return kSize;
   }
-  Vectorized() = default;
-  Vectorized(T val) {
+  C10_HIDDEN Vectorized() = default;
+  C10_HIDDEN Vectorized(T val) {
     values.fill(val);
   }
   template <
       typename... Args,
       typename = std::enable_if_t<(sizeof...(Args) == size())>>
-  Vectorized(Args... vals) : values{vals...} {}
-  Vectorized(const T (&arr)[kSize]) { // NOLINT(*-avoid-c-arrays)
+  C10_HIDDEN Vectorized(Args... vals) : values{vals...} {}
+  C10_HIDDEN Vectorized(const T (&arr)[kSize]) { // NOLINT(*-avoid-c-arrays)
     std::copy(std::begin(arr), std::end(arr), values.begin());
   }
   // This also implies const T& operator[](int idx) const
-  inline operator const T*() const {
+  C10_HIDDEN inline operator const T*() const {
     return values.data();
   }
   // This also implies T& operator[](int idx)
-  inline operator T*() {
+  C10_HIDDEN inline operator T*() {
     return values.data();
   }
   // Return the values as char* for type punning
-  auto as_bytes() const -> const char* {
+  C10_HIDDEN auto as_bytes() const -> const char* {
     return reinterpret_cast<const char*>(values.data());
   }
   template <int64_t mask_>
-  static Vectorized<T> blend(const Vectorized<T>& a, const Vectorized<T>& b) {
+  C10_HIDDEN static Vectorized<T> blend(const Vectorized<T>& a, const Vectorized<T>& b) {
     int64_t mask = mask_;
     Vectorized vector;
     for (const auto i : torch::headeronly::irange(size())) {
@@ -245,11 +247,11 @@ struct Vectorized {
   }
 // Workaround for https: //gcc.gnu.org/bugzilla/show_bug.cgi?id=117001
 #if __GNUC__ <= 12 && !defined(__clang__) && defined(__ARM_FEATURE_SVE)
-  static Vectorized<T> __attribute__((optimize("-fno-tree-loop-vectorize")))
+  C10_HIDDEN static Vectorized<T> __attribute__((optimize("-fno-tree-loop-vectorize")))
   blendv(
       const Vectorized<T>& a,
 #else
-  static Vectorized<T> blendv(
+  C10_HIDDEN static Vectorized<T> blendv(
       const Vectorized<T>& a,
 #endif
       const Vectorized<T>& b,
@@ -268,7 +270,7 @@ struct Vectorized {
   }
   template <typename step_t> // step sometimes requires a higher precision type
                              // (e.g., T=int, step_t=double)
-  static Vectorized<T> arange(
+  C10_HIDDEN static Vectorized<T> arange(
       T base = static_cast<T>(0),
       step_t step = static_cast<step_t>(1)) {
     Vectorized vector;
@@ -277,7 +279,7 @@ struct Vectorized {
     }
     return vector;
   }
-  static Vectorized<T> set(
+  C10_HIDDEN static Vectorized<T> set(
       const Vectorized<T>& a,
       const Vectorized<T>& b,
       int64_t count = size()) {
@@ -291,12 +293,12 @@ struct Vectorized {
     }
     return vector;
   }
-  static Vectorized<T> loadu(const void* ptr) {
+  C10_HIDDEN static Vectorized<T> loadu(const void* ptr) {
     Vectorized vector;
     std::memcpy(vector.values.data(), ptr, VECTOR_WIDTH);
     return vector;
   }
-  static Vectorized<T> loadu(const void* ptr, int64_t count) {
+  C10_HIDDEN static Vectorized<T> loadu(const void* ptr, int64_t count) {
     Vectorized vector;
     std::memcpy(
         vector.values.data(),
@@ -304,18 +306,18 @@ struct Vectorized {
         std::min<int64_t>(count, size()) * sizeof(T));
     return vector;
   }
-  static Vectorized<T> loadu_one_fourth(const void* ptr) {
+  C10_HIDDEN static Vectorized<T> loadu_one_fourth(const void* ptr) {
     static_assert(
         std::is_same_v<T, signed char> || std::is_same_v<T, unsigned char>,
         "For byte types only");
     return Vectorized::loadu(ptr, 8);
   }
 
-  void store(void* ptr, int count = size()) const {
+  C10_HIDDEN void store(void* ptr, int count = size()) const {
     std::memcpy(
         ptr, values.data(), std::min<int64_t>(count, size()) * sizeof(T));
   }
-  int zero_mask() const {
+  C10_HIDDEN int zero_mask() const {
     // returns an integer mask where all zero elements are translated to 1-bit
     // and others are translated to 0-bit
     int mask = 0;
@@ -326,7 +328,7 @@ struct Vectorized {
     }
     return mask;
   }
-  VecBool<T> isnan() const {
+  C10_HIDDEN VecBool<T> isnan() const {
     Vectorized<T> vector;
     for (int64_t i = 0; i != size(); i++) {
       if (torch::headeronly::_isnan(values[i])) {
@@ -337,7 +339,7 @@ struct Vectorized {
     }
     return vector;
   }
-  bool has_inf_nan() const {
+  C10_HIDDEN bool has_inf_nan() const {
     for (int64_t i = 0; i != size(); i++) {
       if (torch::headeronly::_isnan(values[i]) || torch::headeronly::_isinf(values[i])) {
         return true;
@@ -351,7 +353,7 @@ struct Vectorized {
 //       https://developercommunity.visualstudio.com/t/MSVC-loop-unrolling-problem-194033813-/10720692
 #if defined(_WIN32) && defined(__aarch64__) && \
     ((_MSVC_VER >= 1936) && (_MSVC_VER <= 1942))
-  Vectorized<T> map(T (*const f)(T)) const {
+  C10_HIDDEN Vectorized<T> map(T (*const f)(T)) const {
     Vectorized<T> ret;
     for (int64_t i = 0; i < size(); i++) {
       ret[i] = f(values[i]);
@@ -361,7 +363,7 @@ struct Vectorized {
     return ret;
   }
 #else
-  Vectorized<T> map(T (*const f)(T)) const {
+  C10_HIDDEN Vectorized<T> map(T (*const f)(T)) const {
     Vectorized<T> ret;
     for (int64_t i = 0; i != size(); i++) {
       ret[i] = f(values[i]);
@@ -369,7 +371,7 @@ struct Vectorized {
     return ret;
   }
 #endif
-  Vectorized<T> map(T (*const f)(const T&)) const {
+  C10_HIDDEN Vectorized<T> map(T (*const f)(const T&)) const {
     Vectorized<T> ret;
     for (int64_t i = 0; i != size(); i++) {
       ret[i] = f(values[i]);
@@ -379,7 +381,7 @@ struct Vectorized {
   // Seeded with lane 0 rather than an identity element, so that `op` need not
   // have one.
   template <typename Op>
-  T reduce(Op op) const {
+  C10_HIDDEN T reduce(Op op) const {
     T ret = values[0];
     for (int64_t i = 1; i != size(); i++) {
       ret = op(ret, values[i]);
@@ -387,7 +389,7 @@ struct Vectorized {
     return ret;
   }
   // A NaN (all bits set) where mask is true, this otherwise.
-  Vectorized<T> or_nan_if(const VecBool<T>& mask) const {
+  C10_HIDDEN Vectorized<T> or_nan_if(const VecBool<T>& mask) const {
     Vectorized<T> vector;
     std::array<int_same_size_t<T>, size()> buffer{};
     mask.store(buffer.data());
@@ -406,7 +408,7 @@ struct Vectorized {
           !is_floating_point_v<other_t_abs> &&
               !torch::headeronly::is_complex<other_t_abs>::value,
           int> = 0>
-  Vectorized<T> abs() const {
+  C10_HIDDEN Vectorized<T> abs() const {
     // other_t_abs is for SFINAE and clarity. Make sure it is not changed.
     static_assert(std::is_same_v<other_t_abs, T>, "other_t_abs must be T");
     return map([](T x) -> T { return x < static_cast<T>(0) ? -x : x; });
@@ -414,7 +416,7 @@ struct Vectorized {
   template <
       typename float_t_abs = T,
       typename std::enable_if_t<is_floating_point_v<float_t_abs>, int> = 0>
-  Vectorized<T> abs() const {
+  C10_HIDDEN Vectorized<T> abs() const {
     // float_t_abs is for SFINAE and clarity. Make sure it is not changed.
     static_assert(std::is_same_v<float_t_abs, T>, "float_t_abs must be T");
     // Specifically deal with floating-point because the generic code above
@@ -424,7 +426,7 @@ struct Vectorized {
   template <
       typename complex_t_abs = T,
       typename std::enable_if_t<torch::headeronly::is_complex<complex_t_abs>::value, int> = 0>
-  Vectorized<T> abs() const {
+  C10_HIDDEN Vectorized<T> abs() const {
     // complex_t_abs is for SFINAE and clarity. Make sure it is not changed.
     static_assert(std::is_same_v<complex_t_abs, T>, "complex_t_abs must be T");
     // Specifically map() does not perform the type conversion needed by abs.
@@ -434,7 +436,7 @@ struct Vectorized {
   template <
       typename other_t_sgn = T,
       typename std::enable_if_t<torch::headeronly::is_complex<other_t_sgn>::value, int> = 0>
-  Vectorized<T> sgn() const {
+  C10_HIDDEN Vectorized<T> sgn() const {
     return map(torch::headeronly::native::sgn_impl);
   }
 
@@ -442,7 +444,7 @@ struct Vectorized {
       typename other_t_angle = T,
       typename std::enable_if_t<!torch::headeronly::is_complex<other_t_angle>::value, int> =
           0>
-  Vectorized<T> angle() const {
+  C10_HIDDEN Vectorized<T> angle() const {
     // other_t_angle is for SFINAE and clarity. Make sure it is not changed.
     static_assert(std::is_same_v<other_t_angle, T>, "other_t_angle must be T");
     return map(torch::headeronly::native::angle_impl<T>); // compiler is unable to resolve the
@@ -452,7 +454,7 @@ struct Vectorized {
       typename complex_t_angle = T,
       typename std::enable_if_t<torch::headeronly::is_complex<complex_t_angle>::value, int> =
           0>
-  Vectorized<T> angle() const {
+  C10_HIDDEN Vectorized<T> angle() const {
     // complex_t_angle is for SFINAE and clarity. Make sure it is not changed.
     static_assert(
         std::is_same_v<complex_t_angle, T>, "complex_t_angle must be T");
@@ -461,7 +463,7 @@ struct Vectorized {
   template <
       typename other_t_real = T,
       typename std::enable_if_t<!torch::headeronly::is_complex<other_t_real>::value, int> = 0>
-  Vectorized<T> real() const {
+  C10_HIDDEN Vectorized<T> real() const {
     // other_t_real is for SFINAE and clarity. Make sure it is not changed.
     static_assert(std::is_same_v<other_t_real, T>, "other_t_real must be T");
     return *this;
@@ -470,7 +472,7 @@ struct Vectorized {
       typename complex_t_real = T,
       typename std::enable_if_t<torch::headeronly::is_complex<complex_t_real>::value, int> =
           0>
-  Vectorized<T> real() const {
+  C10_HIDDEN Vectorized<T> real() const {
     // complex_t_real is for SFINAE and clarity. Make sure it is not changed.
     static_assert(
         std::is_same_v<complex_t_real, T>, "complex_t_real must be T");
@@ -479,7 +481,7 @@ struct Vectorized {
   template <
       typename other_t_imag = T,
       typename std::enable_if_t<!torch::headeronly::is_complex<other_t_imag>::value, int> = 0>
-  Vectorized<T> imag() const {
+  C10_HIDDEN Vectorized<T> imag() const {
     // other_t_imag is for SFINAE and clarity. Make sure it is not changed.
     static_assert(std::is_same_v<other_t_imag, T>, "other_t_imag must be T");
     return Vectorized(0);
@@ -488,7 +490,7 @@ struct Vectorized {
       typename complex_t_imag = T,
       typename std::enable_if_t<torch::headeronly::is_complex<complex_t_imag>::value, int> =
           0>
-  Vectorized<T> imag() const {
+  C10_HIDDEN Vectorized<T> imag() const {
     // complex_t_imag is for SFINAE and clarity. Make sure it is not changed.
     static_assert(
         std::is_same_v<complex_t_imag, T>, "complex_t_imag must be T");
@@ -497,7 +499,7 @@ struct Vectorized {
   template <
       typename other_t_conj = T,
       typename std::enable_if_t<!torch::headeronly::is_complex<other_t_conj>::value, int> = 0>
-  Vectorized<T> conj() const {
+  C10_HIDDEN Vectorized<T> conj() const {
     // other_t_conj is for SFINAE and clarity. Make sure it is not changed.
     static_assert(std::is_same_v<other_t_conj, T>, "other_t_conj must be T");
     return *this;
@@ -506,31 +508,31 @@ struct Vectorized {
       typename complex_t_conj = T,
       typename std::enable_if_t<torch::headeronly::is_complex<complex_t_conj>::value, int> =
           0>
-  Vectorized<T> conj() const {
+  C10_HIDDEN Vectorized<T> conj() const {
     // complex_t_conj is for SFINAE and clarity. Make sure it is not changed.
     static_assert(
         std::is_same_v<complex_t_conj, T>, "complex_t_conj must be T");
     return map([](T x) { return static_cast<T>(std::conj(x)); });
   }
-  Vectorized<T> acos() const {
+  C10_HIDDEN Vectorized<T> acos() const {
     return map(std::acos);
   }
-  Vectorized<T> acosh() const {
+  C10_HIDDEN Vectorized<T> acosh() const {
     return map(std::acosh);
   }
-  Vectorized<T> asin() const {
+  C10_HIDDEN Vectorized<T> asin() const {
     return map(std::asin);
   }
-  Vectorized<T> asinh() const {
+  C10_HIDDEN Vectorized<T> asinh() const {
     return map(std::asinh);
   }
-  Vectorized<T> atan() const {
+  C10_HIDDEN Vectorized<T> atan() const {
     return map(std::atan);
   }
-  Vectorized<T> atanh() const {
+  C10_HIDDEN Vectorized<T> atanh() const {
     return map(std::atanh);
   }
-  Vectorized<T> atan2(const Vectorized<T>& exp) const {
+  C10_HIDDEN Vectorized<T> atan2(const Vectorized<T>& exp) const {
     Vectorized<T> ret;
     for (const auto i : torch::headeronly::irange(size())) {
       ret[i] = std::atan2(values[i], exp[i]);
@@ -540,44 +542,44 @@ struct Vectorized {
   template <
       typename U = T,
       typename std::enable_if_t<is_floating_point_v<U>, int> = 0>
-  Vectorized<T> copysign(const Vectorized<T>& sign) const {
+  C10_HIDDEN Vectorized<T> copysign(const Vectorized<T>& sign) const {
     Vectorized<T> ret;
     for (size_type i = 0; i < size(); i++) {
       ret[i] = torch::headeronly::copysign(values[i], sign[i]);
     }
     return ret;
   }
-  Vectorized<T> erf() const {
+  C10_HIDDEN Vectorized<T> erf() const {
     return map(std::erf);
   }
-  Vectorized<T> erfc() const {
+  C10_HIDDEN Vectorized<T> erfc() const {
     return map(std::erfc);
   }
-  Vectorized<T> erfinv() const {
+  C10_HIDDEN Vectorized<T> erfinv() const {
     return map(torch::headeronly::calc_erfinv);
   }
-  Vectorized<T> exp() const {
+  C10_HIDDEN Vectorized<T> exp() const {
     return map(std::exp);
   }
-  Vectorized<T> exp2() const {
+  C10_HIDDEN Vectorized<T> exp2() const {
     return map(torch::headeronly::exp2_impl);
   }
-  Vectorized<T> expm1() const {
+  C10_HIDDEN Vectorized<T> expm1() const {
     return map(std::expm1);
   }
-  Vectorized<T> exp_u20() const {
+  C10_HIDDEN Vectorized<T> exp_u20() const {
     return map(std::exp);
   }
-  Vectorized<T> fexp_u20() const {
+  C10_HIDDEN Vectorized<T> fexp_u20() const {
     return map(std::exp);
   }
-  Vectorized<T> frac() const {
+  C10_HIDDEN Vectorized<T> frac() const {
     return *this - this->trunc();
   }
   template <
       typename U = T,
       typename std::enable_if_t<is_floating_point_v<U>, int> = 0>
-  Vectorized<T> fmod(const Vectorized<T>& q) const {
+  C10_HIDDEN Vectorized<T> fmod(const Vectorized<T>& q) const {
     // U is for SFINAE purposes only. Make sure it is not changed.
     static_assert(std::is_same_v<U, T>, "U must be T");
     Vectorized<T> ret;
@@ -586,19 +588,19 @@ struct Vectorized {
     }
     return ret;
   }
-  Vectorized<T> log() const {
+  C10_HIDDEN Vectorized<T> log() const {
     return map(std::log);
   }
-  Vectorized<T> log10() const {
+  C10_HIDDEN Vectorized<T> log10() const {
     return map(std::log10);
   }
-  Vectorized<T> log1p() const {
+  C10_HIDDEN Vectorized<T> log1p() const {
     return map(std::log1p);
   }
   template <
       typename other_t_log2 = T,
       typename std::enable_if_t<!torch::headeronly::is_complex<other_t_log2>::value, int> = 0>
-  Vectorized<T> log2() const {
+  C10_HIDDEN Vectorized<T> log2() const {
     // other_t_log2 is for SFINAE and clarity. Make sure it is not changed.
     static_assert(std::is_same_v<other_t_log2, T>, "other_t_log2 must be T");
     return map(std::log2);
@@ -607,120 +609,120 @@ struct Vectorized {
       typename complex_t_log2 = T,
       typename std::enable_if_t<torch::headeronly::is_complex<complex_t_log2>::value, int> =
           0>
-  Vectorized<T> log2() const {
+  C10_HIDDEN Vectorized<T> log2() const {
     // complex_t_log2 is for SFINAE and clarity. Make sure it is not changed.
     static_assert(
         std::is_same_v<complex_t_log2, T>, "complex_t_log2 must be T");
     constexpr auto log_2 = torch::headeronly::ln_2<T>;
     return Vectorized(map(std::log)) / Vectorized(log_2);
   }
-  Vectorized<T> ceil() const {
+  C10_HIDDEN Vectorized<T> ceil() const {
     return map(torch::headeronly::native::ceil_impl);
   }
-  Vectorized<T> cos() const {
+  C10_HIDDEN Vectorized<T> cos() const {
     return map(std::cos);
   }
-  Vectorized<T> cosh() const {
+  C10_HIDDEN Vectorized<T> cosh() const {
     return map(std::cosh);
   }
-  Vectorized<T> floor() const {
+  C10_HIDDEN Vectorized<T> floor() const {
     return map(torch::headeronly::native::floor_impl);
   }
-  Vectorized<T> hypot(const Vectorized<T>& b) const {
+  C10_HIDDEN Vectorized<T> hypot(const Vectorized<T>& b) const {
     Vectorized<T> ret;
     for (const auto i : torch::headeronly::irange(size())) {
       ret[i] = std::hypot(values[i], b[i]);
     }
     return ret;
   }
-  Vectorized<T> i0() const {
+  C10_HIDDEN Vectorized<T> i0() const {
     return map(torch::headeronly::calc_i0);
   }
-  Vectorized<T> i0e() const {
+  C10_HIDDEN Vectorized<T> i0e() const {
     return map(torch::headeronly::calc_i0e);
   }
-  Vectorized<T> digamma() const {
+  C10_HIDDEN Vectorized<T> digamma() const {
     return map(torch::headeronly::calc_digamma);
   }
-  Vectorized<T> igamma(const Vectorized<T>& x) const {
+  C10_HIDDEN Vectorized<T> igamma(const Vectorized<T>& x) const {
     Vectorized<T> ret;
     for (const auto i : torch::headeronly::irange(size())) {
       ret[i] = torch::headeronly::calc_igamma(values[i], x[i]);
     }
     return ret;
   }
-  Vectorized<T> igammac(const Vectorized<T>& x) const {
+  C10_HIDDEN Vectorized<T> igammac(const Vectorized<T>& x) const {
     Vectorized<T> ret;
     for (const auto i : torch::headeronly::irange(size())) {
       ret[i] = torch::headeronly::calc_igammac(values[i], x[i]);
     }
     return ret;
   }
-  Vectorized<T> neg() const {
+  C10_HIDDEN Vectorized<T> neg() const {
     // NB: the trailing return type is needed because we need to coerce the
     // return value back to T in the case of unary operator- incurring a
     // promotion
     return map([](T x) -> T { return -x; });
   }
-  Vectorized<T> nextafter(const Vectorized<T>& b) const {
+  C10_HIDDEN Vectorized<T> nextafter(const Vectorized<T>& b) const {
     Vectorized<T> ret;
     for (const auto i : torch::headeronly::irange(size())) {
       ret[i] = std::nextafter(values[i], b[i]);
     }
     return ret;
   }
-  Vectorized<T> round() const {
+  C10_HIDDEN Vectorized<T> round() const {
     // We do not use std::round because we would like to round midway numbers to
     // the nearest even integer.
     return map(torch::headeronly::native::round_impl);
   }
-  Vectorized<T> sin() const {
+  C10_HIDDEN Vectorized<T> sin() const {
     return map(std::sin);
   }
-  Vectorized<T> sinh() const {
+  C10_HIDDEN Vectorized<T> sinh() const {
     return map(std::sinh);
   }
-  Vectorized<T> tan() const {
+  C10_HIDDEN Vectorized<T> tan() const {
     return map(std::tan);
   }
-  Vectorized<T> tanh() const {
+  C10_HIDDEN Vectorized<T> tanh() const {
     return map(std::tanh);
   }
-  Vectorized<T> trunc() const {
+  C10_HIDDEN Vectorized<T> trunc() const {
     return map(torch::headeronly::native::trunc_impl);
   }
-  Vectorized<T> lgamma() const {
+  C10_HIDDEN Vectorized<T> lgamma() const {
     return map(std::lgamma);
   }
-  Vectorized<T> sqrt() const {
+  C10_HIDDEN Vectorized<T> sqrt() const {
     return map(std::sqrt);
   }
-  Vectorized<T> reciprocal() const {
+  C10_HIDDEN Vectorized<T> reciprocal() const {
     return map([](T x) { return (T)1 / x; });
   }
-  Vectorized<T> rsqrt() const {
+  C10_HIDDEN Vectorized<T> rsqrt() const {
     return map([](T x) { return (T)1 / std::sqrt(x); });
   }
-  Vectorized<T> pow(const Vectorized<T>& exp) const {
+  C10_HIDDEN Vectorized<T> pow(const Vectorized<T>& exp) const {
     Vectorized<T> ret;
     for (const auto i : torch::headeronly::irange(size())) {
       ret[i] = std::pow(values[i], exp[i]);
     }
     return ret;
   }
-  T reduce_add() const {
+  C10_HIDDEN T reduce_add() const {
     return reduce([](T x, T y) -> T { return x + y; });
   }
   // Propagates NaN, matching maximum() and torch.max. A NaN accumulator has to
   // be carried explicitly: every comparison against it is false, so the naive
   // ternary would let the next lane displace it.
-  T reduce_max() const {
+  C10_HIDDEN T reduce_max() const {
     return reduce([](T x, T y) -> T { return (torch::headeronly::_isnan(x) || x > y) ? x : y; });
   }
 
  private:
   template <typename Op>
-  inline Vectorized<T> binary_pred(const Vectorized<T>& other, Op op) const {
+  C10_HIDDEN inline Vectorized<T> binary_pred(const Vectorized<T>& other, Op op) const {
     // All bits are set to 1 if the pred is true, otherwise 0.
     Vectorized<T> vector;
     for (int64_t i = 0; i != size(); i++) {
@@ -734,28 +736,28 @@ struct Vectorized {
   }
 
  public:
-  VecBool<T> operator==(const Vectorized<T>& other) const {
+  C10_HIDDEN VecBool<T> operator==(const Vectorized<T>& other) const {
     return binary_pred(other, std::equal_to<T>());
   }
-  VecBool<T> operator!=(const Vectorized<T>& other) const {
+  C10_HIDDEN VecBool<T> operator!=(const Vectorized<T>& other) const {
     return binary_pred(other, std::not_equal_to<T>());
   }
-  VecBool<T> operator>=(const Vectorized<T>& other) const {
+  C10_HIDDEN VecBool<T> operator>=(const Vectorized<T>& other) const {
     return binary_pred(other, std::greater_equal<T>());
   }
-  VecBool<T> operator<=(const Vectorized<T>& other) const {
+  C10_HIDDEN VecBool<T> operator<=(const Vectorized<T>& other) const {
     return binary_pred(other, std::less_equal<T>());
   }
-  VecBool<T> operator>(const Vectorized<T>& other) const {
+  C10_HIDDEN VecBool<T> operator>(const Vectorized<T>& other) const {
     return binary_pred(other, std::greater<T>());
   }
-  VecBool<T> operator<(const Vectorized<T>& other) const {
+  C10_HIDDEN VecBool<T> operator<(const Vectorized<T>& other) const {
     return binary_pred(other, std::less<T>());
   }
 
  private:
   template <typename Op>
-  inline Vectorized<T> binary_pred_bool(const Vectorized<T>& other, Op op)
+  C10_HIDDEN inline Vectorized<T> binary_pred_bool(const Vectorized<T>& other, Op op)
       const {
     // 1 if the pred is true, otherwise 0.
     Vectorized<T> vector;
@@ -766,22 +768,22 @@ struct Vectorized {
   }
 
  public:
-  Vectorized<T> eq(const Vectorized<T>& other) const {
+  C10_HIDDEN Vectorized<T> eq(const Vectorized<T>& other) const {
     return binary_pred_bool(other, std::equal_to<T>());
   }
-  Vectorized<T> ne(const Vectorized<T>& other) const {
+  C10_HIDDEN Vectorized<T> ne(const Vectorized<T>& other) const {
     return binary_pred_bool(other, std::not_equal_to<T>());
   }
-  Vectorized<T> gt(const Vectorized<T>& other) const {
+  C10_HIDDEN Vectorized<T> gt(const Vectorized<T>& other) const {
     return binary_pred_bool(other, std::greater<T>());
   }
-  Vectorized<T> ge(const Vectorized<T>& other) const {
+  C10_HIDDEN Vectorized<T> ge(const Vectorized<T>& other) const {
     return binary_pred_bool(other, std::greater_equal<T>());
   }
-  Vectorized<T> lt(const Vectorized<T>& other) const {
+  C10_HIDDEN Vectorized<T> lt(const Vectorized<T>& other) const {
     return binary_pred_bool(other, std::less<T>());
   }
-  Vectorized<T> le(const Vectorized<T>& other) const {
+  C10_HIDDEN Vectorized<T> le(const Vectorized<T>& other) const {
     return binary_pred_bool(other, std::less_equal<T>());
   }
 };
@@ -792,7 +794,7 @@ struct VecBoolType {
 };
 
 template <class T>
-Vectorized<T> inline operator-(const Vectorized<T>& a) {
+C10_HIDDEN Vectorized<T> inline operator-(const Vectorized<T>& a) {
   return a.neg();
 }
 
@@ -816,7 +818,7 @@ Vectorized<T> inline operator-(const Vectorized<T>& a) {
   VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_FUNC(operator op)
 
 template <class T>
-Vectorized<T> inline operator+(const Vectorized<T>& a, const Vectorized<T>& b) {
+C10_HIDDEN Vectorized<T> inline operator+(const Vectorized<T>& a, const Vectorized<T>& b) {
   Vectorized<T> c;
   for (int i = 0; i != Vectorized<T>::size(); i++) {
     c[i] = a[i] + b[i];
@@ -827,7 +829,7 @@ Vectorized<T> inline operator+(const Vectorized<T>& a, const Vectorized<T>& b) {
 VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_OP(+)
 
 template <class T>
-Vectorized<T> inline operator-(const Vectorized<T>& a, const Vectorized<T>& b) {
+C10_HIDDEN Vectorized<T> inline operator-(const Vectorized<T>& a, const Vectorized<T>& b) {
   Vectorized<T> c;
   for (int i = 0; i != Vectorized<T>::size(); i++) {
     c[i] = a[i] - b[i];
@@ -838,7 +840,7 @@ Vectorized<T> inline operator-(const Vectorized<T>& a, const Vectorized<T>& b) {
 VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_OP(-)
 
 template <class T>
-Vectorized<T> inline operator*(const Vectorized<T>& a, const Vectorized<T>& b) {
+C10_HIDDEN Vectorized<T> inline operator*(const Vectorized<T>& a, const Vectorized<T>& b) {
   Vectorized<T> c;
   for (int i = 0; i != Vectorized<T>::size(); i++) {
     c[i] = a[i] * b[i];
@@ -849,7 +851,7 @@ Vectorized<T> inline operator*(const Vectorized<T>& a, const Vectorized<T>& b) {
 VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_OP(*)
 
 template <class T>
-Vectorized<T> inline operator/(const Vectorized<T>& a, const Vectorized<T>& b) {
+C10_HIDDEN Vectorized<T> inline operator/(const Vectorized<T>& a, const Vectorized<T>& b) {
   Vectorized<T> c;
   for (int i = 0; i != Vectorized<T>::size(); i++) {
     c[i] = a[i] / b[i];
@@ -860,14 +862,14 @@ Vectorized<T> inline operator/(const Vectorized<T>& a, const Vectorized<T>& b) {
 VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_OP(/)
 
 template <class T, typename std::enable_if_t<!is_floating_point_v<T>, int> = 0>
-Vectorized<T> inline operator%(const Vectorized<T>& a, const Vectorized<T>& b) {
+C10_HIDDEN Vectorized<T> inline operator%(const Vectorized<T>& a, const Vectorized<T>& b) {
   return a - a / b * b;
 }
 
 VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_OP(%)
 
 template <class T>
-Vectorized<T> inline operator||(
+C10_HIDDEN Vectorized<T> inline operator||(
     const Vectorized<T>& a,
     const Vectorized<T>& b) {
   Vectorized<T> c;
@@ -884,7 +886,7 @@ VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_OP(||)
 template <
     class T,
     typename std::enable_if_t<!torch::headeronly::is_complex<T>::value, int> = 0>
-Vectorized<T> inline maximum(const Vectorized<T>& a, const Vectorized<T>& b) {
+C10_HIDDEN Vectorized<T> inline maximum(const Vectorized<T>& a, const Vectorized<T>& b) {
   Vectorized<T> c;
   for (int i = 0; i != Vectorized<T>::size(); i++) {
     c[i] = (a[i] > b[i]) ? a[i] : b[i];
@@ -901,7 +903,7 @@ Vectorized<T> inline maximum(const Vectorized<T>& a, const Vectorized<T>& b) {
 template <
     class T,
     typename std::enable_if_t<torch::headeronly::is_complex<T>::value, int> = 0>
-Vectorized<T> inline maximum(const Vectorized<T>& a, const Vectorized<T>& b) {
+C10_HIDDEN Vectorized<T> inline maximum(const Vectorized<T>& a, const Vectorized<T>& b) {
   Vectorized<T> c;
   for (int i = 0; i != Vectorized<T>::size(); i++) {
     c[i] = (std::abs(a[i]) > std::abs(b[i])) ? a[i] : b[i];
@@ -922,7 +924,7 @@ VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_FUNC(maximum)
 template <
     class T,
     typename std::enable_if_t<!torch::headeronly::is_complex<T>::value, int> = 0>
-Vectorized<T> inline minimum(const Vectorized<T>& a, const Vectorized<T>& b) {
+C10_HIDDEN Vectorized<T> inline minimum(const Vectorized<T>& a, const Vectorized<T>& b) {
   Vectorized<T> c;
   for (int i = 0; i != Vectorized<T>::size(); i++) {
     c[i] = (a[i] < b[i]) ? a[i] : b[i];
@@ -939,7 +941,7 @@ Vectorized<T> inline minimum(const Vectorized<T>& a, const Vectorized<T>& b) {
 template <
     class T,
     typename std::enable_if_t<torch::headeronly::is_complex<T>::value, int> = 0>
-Vectorized<T> inline minimum(const Vectorized<T>& a, const Vectorized<T>& b) {
+C10_HIDDEN Vectorized<T> inline minimum(const Vectorized<T>& a, const Vectorized<T>& b) {
   Vectorized<T> c;
   for (int i = 0; i != Vectorized<T>::size(); i++) {
     c[i] = (std::abs(a[i]) < std::abs(b[i])) ? a[i] : b[i];
@@ -958,7 +960,7 @@ VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_FUNC(minimum)
 template <
     class T,
     typename std::enable_if_t<!torch::headeronly::is_complex<T>::value, int> = 0>
-Vectorized<T> inline clamp(
+C10_HIDDEN Vectorized<T> inline clamp(
     const Vectorized<T>& a,
     const Vectorized<T>& min_vec,
     const Vectorized<T>& max_vec) {
@@ -1008,7 +1010,7 @@ VECTORIZED_SUPPORT_SCALARS_FOR_TERNARY_FUNC(clamp)
 template <
     class T,
     typename std::enable_if_t<!torch::headeronly::is_complex<T>::value, int> = 0>
-Vectorized<T> inline clamp_max(
+C10_HIDDEN Vectorized<T> inline clamp_max(
     const Vectorized<T>& a,
     const Vectorized<T>& max_vec) {
   Vectorized<T> c;
@@ -1023,7 +1025,7 @@ VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_FUNC(clamp_max)
 template <
     class T,
     typename std::enable_if_t<!torch::headeronly::is_complex<T>::value, int> = 0>
-Vectorized<T> inline clamp_min(
+C10_HIDDEN Vectorized<T> inline clamp_min(
     const Vectorized<T>& a,
     const Vectorized<T>& min_vec) {
   Vectorized<T> c;
@@ -1070,7 +1072,7 @@ template <
     class T,
     typename std::
         enable_if_t<!std::is_base_of_v<Vectorizedi, Vectorized<T>>, int> = 0>
-inline Vectorized<T> operator&(const Vectorized<T>& a, const Vectorized<T>& b) {
+C10_HIDDEN inline Vectorized<T> operator&(const Vectorized<T>& a, const Vectorized<T>& b) {
   // We enclose _mm512_and_si512 or _mm256_and_si256 with lambda because it is
   // always_inline
 #if defined(CPU_CAPABILITY_AVX2)
@@ -1085,7 +1087,7 @@ template <
     class T,
     typename std::
         enable_if_t<!std::is_base_of_v<Vectorizedi, Vectorized<T>>, int> = 0>
-inline Vectorized<T> operator|(const Vectorized<T>& a, const Vectorized<T>& b) {
+C10_HIDDEN inline Vectorized<T> operator|(const Vectorized<T>& a, const Vectorized<T>& b) {
   // We enclose _mm512_or_si512 or _mm256_or_si256 with lambda because it is
   // always_inline
 #if defined(CPU_CAPABILITY_AVX2)
@@ -1100,7 +1102,7 @@ template <
     class T,
     typename std::
         enable_if_t<!std::is_base_of_v<Vectorizedi, Vectorized<T>>, int> = 0>
-inline Vectorized<T> operator^(const Vectorized<T>& a, const Vectorized<T>& b) {
+C10_HIDDEN inline Vectorized<T> operator^(const Vectorized<T>& a, const Vectorized<T>& b) {
   // We enclose _mm512_xor_si512 or _mm256_xor_si256 with lambda because it is
   // always_inline
 #if defined(CPU_CAPABILITY_AVX2)
@@ -1115,7 +1117,7 @@ inline Vectorized<T> operator^(const Vectorized<T>& a, const Vectorized<T>& b) {
 #else
 
 template <typename T>
-auto load(char const* data) -> T {
+C10_HIDDEN auto load(char const* data) -> T {
   T ret;
   std::memcpy(&ret, data, sizeof(ret));
   return ret;
@@ -1155,25 +1157,26 @@ template <
     class T,
     typename std::
         enable_if_t<!std::is_base_of_v<Vectorizedi, Vectorized<T>>, int> = 0>
-inline Vectorized<T> operator&(const Vectorized<T>& a, const Vectorized<T>& b) {
+C10_HIDDEN inline Vectorized<T> operator&(const Vectorized<T>& a, const Vectorized<T>& b) {
   return bitwise_binary_op(a, b, std::bit_and<>());
 }
 template <
     class T,
     typename std::
         enable_if_t<!std::is_base_of_v<Vectorizedi, Vectorized<T>>, int> = 0>
-inline Vectorized<T> operator|(const Vectorized<T>& a, const Vectorized<T>& b) {
+C10_HIDDEN inline Vectorized<T> operator|(const Vectorized<T>& a, const Vectorized<T>& b) {
   return bitwise_binary_op(a, b, std::bit_or<>());
 }
 template <
     class T,
     typename std::
         enable_if_t<!std::is_base_of_v<Vectorizedi, Vectorized<T>>, int> = 0>
-inline Vectorized<T> operator^(const Vectorized<T>& a, const Vectorized<T>& b) {
+C10_HIDDEN inline Vectorized<T> operator^(const Vectorized<T>& a, const Vectorized<T>& b) {
   return bitwise_binary_op(a, b, std::bit_xor<>());
 }
 
 #endif // defined(CPU_CAPABILITY_AVX2) || defined(CPU_CAPABILITY_AVX512)
+#undef int_vector
 
 VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_OP(&)
 VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_OP(|)
@@ -1183,7 +1186,7 @@ template <
     class T,
     typename std::
         enable_if_t<!std::is_base_of_v<Vectorizedi, Vectorized<T>>, int> = 0>
-inline Vectorized<T> operator~(const Vectorized<T>& a) {
+C10_HIDDEN inline Vectorized<T> operator~(const Vectorized<T>& a) {
   using int_t = int_same_size_t<T>;
   // All bits are 1.
   Vectorized<T> ones(torch::headeronly::bit_cast<T>((int_t)(~(int_t)0)));
@@ -1191,7 +1194,7 @@ inline Vectorized<T> operator~(const Vectorized<T>& a) {
 }
 
 template <class T>
-Vectorized<T> inline operator<<(
+C10_HIDDEN Vectorized<T> inline operator<<(
     const Vectorized<T>& a,
     const Vectorized<T>& b) {
   constexpr T max_shift = sizeof(T) * CHAR_BIT;
@@ -1209,7 +1212,7 @@ Vectorized<T> inline operator<<(
 }
 
 template <class T>
-Vectorized<T> inline operator>>(
+C10_HIDDEN Vectorized<T> inline operator>>(
     const Vectorized<T>& a,
     const Vectorized<T>& b) {
   // right shift value to retain sign bit for signed and no bits for unsigned
@@ -1228,45 +1231,45 @@ Vectorized<T> inline operator>>(
 }
 
 template <typename T>
-inline Vectorized<T>& operator+=(Vectorized<T>& a, const Vectorized<T>& b) {
+C10_HIDDEN inline Vectorized<T>& operator+=(Vectorized<T>& a, const Vectorized<T>& b) {
   a = a + b;
   return a;
 }
 template <typename T>
-inline Vectorized<T>& operator-=(Vectorized<T>& a, const Vectorized<T>& b) {
+C10_HIDDEN inline Vectorized<T>& operator-=(Vectorized<T>& a, const Vectorized<T>& b) {
   a = a - b;
   return a;
 }
 template <typename T>
-inline Vectorized<T>& operator/=(Vectorized<T>& a, const Vectorized<T>& b) {
+C10_HIDDEN inline Vectorized<T>& operator/=(Vectorized<T>& a, const Vectorized<T>& b) {
   a = a / b;
   return a;
 }
 template <typename T>
-inline Vectorized<T>& operator%=(Vectorized<T>& a, const Vectorized<T>& b) {
+C10_HIDDEN inline Vectorized<T>& operator%=(Vectorized<T>& a, const Vectorized<T>& b) {
   a = a % b;
   return a;
 }
 template <typename T>
-inline Vectorized<T>& operator*=(Vectorized<T>& a, const Vectorized<T>& b) {
+C10_HIDDEN inline Vectorized<T>& operator*=(Vectorized<T>& a, const Vectorized<T>& b) {
   a = a * b;
   return a;
 }
 
 template <typename T>
-inline Vectorized<T>& operator<<=(Vectorized<T>& a, const Vectorized<T>& b) {
+C10_HIDDEN inline Vectorized<T>& operator<<=(Vectorized<T>& a, const Vectorized<T>& b) {
   a = a << b;
   return a;
 }
 
 template <typename T>
-inline Vectorized<T>& operator>>=(Vectorized<T>& a, const Vectorized<T>& b) {
+C10_HIDDEN inline Vectorized<T>& operator>>=(Vectorized<T>& a, const Vectorized<T>& b) {
   a = a >> b;
   return a;
 }
 
 template <typename T>
-inline Vectorized<T> fmadd(
+C10_HIDDEN inline Vectorized<T> fmadd(
     const Vectorized<T>& a,
     const Vectorized<T>& b,
     const Vectorized<T>& c) {
@@ -1297,7 +1300,7 @@ VECTORIZED_SUPPORT_SCALARS_FOR_TERNARY_FUNC(fmadd)
 // (exactly) negated operands, so that they share its specializations.
 
 template <typename T>
-inline Vectorized<T> fnmadd(
+C10_HIDDEN inline Vectorized<T> fnmadd(
     const Vectorized<T>& a,
     const Vectorized<T>& b,
     const Vectorized<T>& c) {
@@ -1311,7 +1314,7 @@ inline Vectorized<T> fnmadd(
 VECTORIZED_SUPPORT_SCALARS_FOR_TERNARY_FUNC(fnmadd)
 
 template <typename T>
-inline Vectorized<T> fmsub(
+C10_HIDDEN inline Vectorized<T> fmsub(
     const Vectorized<T>& a,
     const Vectorized<T>& b,
     const Vectorized<T>& c) {
@@ -1325,7 +1328,7 @@ inline Vectorized<T> fmsub(
 VECTORIZED_SUPPORT_SCALARS_FOR_TERNARY_FUNC(fmsub)
 
 template <typename T>
-inline Vectorized<T> fnmsub(
+C10_HIDDEN inline Vectorized<T> fnmsub(
     const Vectorized<T>& a,
     const Vectorized<T>& b,
     const Vectorized<T>& c) {
@@ -1339,7 +1342,7 @@ inline Vectorized<T> fnmsub(
 VECTORIZED_SUPPORT_SCALARS_FOR_TERNARY_FUNC(fnmsub)
 
 template <typename T>
-Vectorized<T> inline operator&&(
+C10_HIDDEN Vectorized<T> inline operator&&(
     const Vectorized<T>& a,
     const Vectorized<T>& b) {
   Vectorized<T> ret;
@@ -1352,7 +1355,7 @@ Vectorized<T> inline operator&&(
 VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_OP(&&)
 
 template <int64_t scale = 1, typename T = void>
-std::enable_if_t<
+C10_HIDDEN std::enable_if_t<
     scale == 1 || scale == 2 || scale == 4 || scale == 8,
     Vectorized<
         T>> inline gather(T const* base_addr, const Vectorized<int_same_size_t<T>>& vindex) {
@@ -1367,7 +1370,7 @@ std::enable_if_t<
 }
 
 template <int64_t scale = 1, typename T = void>
-std::
+C10_HIDDEN std::
     enable_if_t<scale == 1 || scale == 2 || scale == 4 || scale == 8, Vectorized<T>> inline mask_gather(
         const Vectorized<T>& src,
         T const* base_addr,
@@ -1401,7 +1404,7 @@ std::
 // partially specialize a templated function.
 template <typename dst_t, typename src_t>
 struct CastImpl {
-  static inline Vectorized<dst_t> apply(const Vectorized<src_t>& src) {
+  C10_HIDDEN static inline Vectorized<dst_t> apply(const Vectorized<src_t>& src) {
     std::array<src_t, Vectorized<src_t>::size()> src_arr{};
     src.store(src_arr.data());
     return Vectorized<dst_t>::loadu(src_arr.data());
@@ -1410,18 +1413,18 @@ struct CastImpl {
 
 template <typename scalar_t>
 struct CastImpl<scalar_t, scalar_t> {
-  static inline Vectorized<scalar_t> apply(const Vectorized<scalar_t>& src) {
+  C10_HIDDEN static inline Vectorized<scalar_t> apply(const Vectorized<scalar_t>& src) {
     return src;
   }
 };
 
 template <typename dst_t, typename src_t>
-inline Vectorized<dst_t> cast(const Vectorized<src_t>& src) {
+C10_HIDDEN inline Vectorized<dst_t> cast(const Vectorized<src_t>& src) {
   return CastImpl<dst_t, src_t>::apply(src);
 }
 
 template <typename T, typename IntType = int_same_size_t<T>>
-inline Vectorized<IntType> convert_to_int_of_same_size(
+C10_HIDDEN inline Vectorized<IntType> convert_to_int_of_same_size(
     const Vectorized<T>& src) {
   static_assert(sizeof(T) == sizeof(IntType));
   static constexpr int size = Vectorized<T>::size();
@@ -1437,7 +1440,7 @@ inline Vectorized<IntType> convert_to_int_of_same_size(
 }
 
 template <typename T, typename IntType = int_same_size_t<T>>
-inline Vectorized<T> convert_to_fp_of_same_size(
+C10_HIDDEN inline Vectorized<T> convert_to_fp_of_same_size(
     const Vectorized<IntType>& src) {
   static_assert(sizeof(T) == sizeof(IntType));
   static constexpr int size = Vectorized<T>::size();
@@ -1465,7 +1468,7 @@ inline Vectorized<T> convert_to_fp_of_same_size(
 //                                      Vectorized<float>   = {b0, b1, b2, b3, b4, b5, b6, b7}
 // clang-format on
 template <typename T>
-inline std::enable_if_t<
+C10_HIDDEN inline std::enable_if_t<
     Vectorized<T>::size() % 2 == 0,
     std::pair<Vectorized<T>, Vectorized<T>>>
 deinterleave2(const Vectorized<T>& a, const Vectorized<T>& b) {
@@ -1504,7 +1507,7 @@ VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_FUNC(deinterleave2)
 //                           Vectorized<float>   = {a4, b4, a5, b5, a6, b6, a7, b7}
 // clang-format on
 template <typename T>
-inline std::enable_if_t<
+C10_HIDDEN inline std::enable_if_t<
     Vectorized<T>::size() % 2 == 0,
     std::pair<Vectorized<T>, Vectorized<T>>>
 interleave2(const Vectorized<T>& a, const Vectorized<T>& b) {
@@ -1534,7 +1537,7 @@ VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_FUNC(interleave2)
 #undef VECTORIZED_SUPPORT_SCALARS_FOR_TERNARY_FUNC
 
 template <typename src_T, typename dst_T>
-inline void convert(const src_T* src, dst_T* dst, int64_t n) {
+C10_HIDDEN inline void convert(const src_T* src, dst_T* dst, int64_t n) {
 #ifndef _MSC_VER
 #pragma unroll
 #endif
@@ -1546,7 +1549,7 @@ inline void convert(const src_T* src, dst_T* dst, int64_t n) {
 }
 
 template <typename T>
-inline Vectorized<T> flip(const Vectorized<T>& data) {
+C10_HIDDEN inline Vectorized<T> flip(const Vectorized<T>& data) {
   static constexpr int size = Vectorized<T>::size();
   std::array<T, size> output{};
   std::array<T, size> buffer{};
@@ -1561,7 +1564,7 @@ inline Vectorized<T> flip(const Vectorized<T>& data) {
 // `ld_src` is the leading dimension of `src` and `ld_dst` is the leading
 // dimension of `dst`.
 template <typename T>
-inline void transpose_mxn(
+C10_HIDDEN inline void transpose_mxn(
     const T* src,
     int64_t ld_src,
     T* dst,
@@ -1576,7 +1579,7 @@ inline void transpose_mxn(
 }
 
 template <typename T, int M, int N>
-inline void transpose_mxn(
+C10_HIDDEN inline void transpose_mxn(
     const T* src,
     int64_t ld_src,
     T* dst,
@@ -1584,19 +1587,19 @@ inline void transpose_mxn(
   transpose_mxn<T>(src, ld_src, dst, ld_dst, M, N);
 }
 
-inline std::ostream& operator<<(
+C10_HIDDEN inline std::ostream& operator<<(
     std::ostream& stream,
     const torch::headeronly::qint32& val) {
   stream << val.val_;
   return stream;
 }
-inline std::ostream& operator<<(
+C10_HIDDEN inline std::ostream& operator<<(
     std::ostream& stream,
     const torch::headeronly::qint8& val) {
   stream << static_cast<int>(val.val_);
   return stream;
 }
-inline std::ostream& operator<<(
+C10_HIDDEN inline std::ostream& operator<<(
     std::ostream& stream,
     const torch::headeronly::quint8& val) {
   stream << static_cast<unsigned int>(val.val_);
@@ -1604,7 +1607,7 @@ inline std::ostream& operator<<(
 }
 
 template <typename T>
-std::ostream& operator<<(std::ostream& stream, const Vectorized<T>& vec) {
+C10_HIDDEN std::ostream& operator<<(std::ostream& stream, const Vectorized<T>& vec) {
   std::array<T, Vectorized<T>::size()> buf{};
   vec.store(buf.data());
   stream << "vec[";
