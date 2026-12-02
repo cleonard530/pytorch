@@ -47,6 +47,6 @@ C10_HIDDEN inline scalar_t vec_reduce_all(
 } // namespace at::vec
 
 HIDDEN_NAMESPACE_BEGIN(torch, headeronly, vec)
-using at::vec::VecReduceAllSIMD;
 using at::vec::vec_reduce_all;
+using at::vec::VecReduceAllSIMD;
 HIDDEN_NAMESPACE_END(torch, headeronly, vec)

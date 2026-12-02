@@ -196,7 +196,8 @@ TEST(TestVecBase, TestNamedVectorOperations) {
   ExpectVecEqual(filled, vec::CastImpl<int32_t, int32_t>::apply(filled));
   ExpectVecEqual(filled, vec::cast<int32_t>(filled));
   ExpectVecEqual(filled, vec::convert_to_int_of_same_size(FloatVec(3.0f)));
-  ExpectVecEqual(FloatVec(3.0f), vec::convert_to_fp_of_same_size<float>(filled));
+  ExpectVecEqual(
+      FloatVec(3.0f), vec::convert_to_fp_of_same_size<float>(filled));
 
   const Vec ascending = Vec::arange(0, 1);
   const Vec descending = Vec::arange(Vec::size() - 1, -1);
@@ -235,7 +236,8 @@ TEST(TestVecBase, TestNamedMaskOperations) {
 
   std::array<int, VecN::size()> data;
   data.fill(7);
-  const auto loaded = vec::VecMaskLoad<int, 2, int, 2>::apply(data.data(), mask);
+  const auto loaded =
+      vec::VecMaskLoad<int, 2, int, 2>::apply(data.data(), mask);
   ExpectVecEqual(Vec(7), loaded[0]);
   ExpectVecEqual(Vec(7), loaded[1]);
 }
@@ -257,7 +259,8 @@ TEST(TestVecBase, TestVectorizedNAndMask) {
   using VecN = VectorizedN<int, 2>;
   const VecN value(Vec(2), Vec(3));
   EXPECT_EQ(
-      vec::vec_reduce_all([](const Vec& a, const Vec& b) { return a + b; }, value),
+      vec::vec_reduce_all(
+          [](const Vec& a, const Vec& b) { return a + b; }, value),
       5 * Vec::size());
 
   const auto mask = VecMask<int, 2>::from(true);

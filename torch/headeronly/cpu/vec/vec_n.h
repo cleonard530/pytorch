@@ -67,8 +67,9 @@ class VectorizedN {
   }
 
   template <typename Op>
-  C10_HIDDEN inline VectorizedN<T, N> binary_op(const VectorizedN<T, N>& other, Op op)
-      const {
+  C10_HIDDEN inline VectorizedN<T, N> binary_op(
+      const VectorizedN<T, N>& other,
+      Op op) const {
     VectorizedN<T, N> result;
 #ifndef _MSC_VER
 #pragma unroll
@@ -386,7 +387,9 @@ VECTORIZEDN_DEFINE_BINARY_OP_INPLACE_GLOBAL(operator>>=)
 #undef VECTORIZEDN_DEFINE_BINARY_OP_INPLACE_GLOBAL
 
 template <typename T, int N, typename OpVec>
-C10_HIDDEN inline T vec_reduce_all(const OpVec& vec_fun, VectorizedN<T, N> acc_vec) {
+C10_HIDDEN inline T vec_reduce_all(
+    const OpVec& vec_fun,
+    VectorizedN<T, N> acc_vec) {
   Vectorized<T> vec_result = acc_vec[0];
   for (const auto i : torch::headeronly::irange(1, N)) {
     vec_result = vec_fun(vec_result, acc_vec[i]);
@@ -395,7 +398,9 @@ C10_HIDDEN inline T vec_reduce_all(const OpVec& vec_fun, VectorizedN<T, N> acc_v
 }
 
 template <typename T, int N>
-C10_HIDDEN std::ostream& operator<<(std::ostream& stream, const VectorizedN<T, N>& vec_n) {
+C10_HIDDEN std::ostream& operator<<(
+    std::ostream& stream,
+    const VectorizedN<T, N>& vec_n) {
   stream << "vec_n[";
   for (const auto i : torch::headeronly::irange(N)) {
     if (i != 0) {
@@ -410,7 +415,6 @@ C10_HIDDEN std::ostream& operator<<(std::ostream& stream, const VectorizedN<T, N
 } // namespace at::vec
 
 HIDDEN_NAMESPACE_BEGIN(torch, headeronly, vec)
-using at::vec::VectorizedN;
 using at::vec::clamp;
 using at::vec::clamp_max;
 using at::vec::clamp_min;
@@ -419,6 +423,7 @@ using at::vec::fmsub;
 using at::vec::maximum;
 using at::vec::minimum;
 using at::vec::vec_reduce_all;
+using at::vec::VectorizedN;
 using at::vec::operator+;
 using at::vec::operator-;
 using at::vec::operator*;

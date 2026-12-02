@@ -107,7 +107,9 @@ struct VecMaskCheck {
     });
   }
 
-  C10_HIDDEN static inline bool is_masked(const VectorizedN<T, N>& vec_mask, int i) {
+  C10_HIDDEN static inline bool is_masked(
+      const VectorizedN<T, N>& vec_mask,
+      int i) {
     __at_align__ T mask[VectorizedN<T, N>::size()];
     vec_mask.store(mask);
     return mask[i] != static_cast<T>(0);
@@ -276,29 +278,31 @@ class VecMask {
     return op(VectorizedN<T, N>(a));                           \
   }
 
-#define VEC_MASK_DEFINE_BINARY_OP_GLOBAL(op)                                           \
-  template <                                                                           \
-      typename T,                                                                      \
-      int N,                                                                           \
-      typename V,                                                                      \
-      int M,                                                                           \
-      std::enable_if_t<VecMask<T, N>::size() == VecMask<V, M>::size(), int> =          \
-          0>                                                                           \
-  C10_HIDDEN inline VecMask<T, N> op(const VecMask<T, N>& a, const VecMask<V, M>& b) { \
-    return op(                                                                         \
-        VectorizedN<T, N>(a), VectorizedN<T, N>(b.template cast<T, N>()));             \
+#define VEC_MASK_DEFINE_BINARY_OP_GLOBAL(op)                                  \
+  template <                                                                  \
+      typename T,                                                             \
+      int N,                                                                  \
+      typename V,                                                             \
+      int M,                                                                  \
+      std::enable_if_t<VecMask<T, N>::size() == VecMask<V, M>::size(), int> = \
+          0>                                                                  \
+  C10_HIDDEN inline VecMask<T, N> op(                                         \
+      const VecMask<T, N>& a, const VecMask<V, M>& b) {                       \
+    return op(                                                                \
+        VectorizedN<T, N>(a), VectorizedN<T, N>(b.template cast<T, N>()));    \
   }
 
-#define VEC_MASK_DEFINE_BINARY_OP_WITH_EXPR_GLOBAL(op, EXPR)                           \
-  template <                                                                           \
-      typename T,                                                                      \
-      int N,                                                                           \
-      typename V,                                                                      \
-      int M,                                                                           \
-      std::enable_if_t<VecMask<T, N>::size() == VecMask<V, M>::size(), int> =          \
-          0>                                                                           \
-  C10_HIDDEN inline VecMask<T, N> op(const VecMask<T, N>& a, const VecMask<V, M>& b) { \
-    return EXPR;                                                                       \
+#define VEC_MASK_DEFINE_BINARY_OP_WITH_EXPR_GLOBAL(op, EXPR)                  \
+  template <                                                                  \
+      typename T,                                                             \
+      int N,                                                                  \
+      typename V,                                                             \
+      int M,                                                                  \
+      std::enable_if_t<VecMask<T, N>::size() == VecMask<V, M>::size(), int> = \
+          0>                                                                  \
+  C10_HIDDEN inline VecMask<T, N> op(                                         \
+      const VecMask<T, N>& a, const VecMask<V, M>& b) {                       \
+    return EXPR;                                                              \
   }
 
 VEC_MASK_DEFINE_UNARY_OP_GLOBAL(operator~)
