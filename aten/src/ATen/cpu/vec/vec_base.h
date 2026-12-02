@@ -61,17 +61,6 @@ Windows llvm will not have this definition.
 
 // See Note [CPU_CAPABILITY namespace]
 namespace at::vec::inline CPU_CAPABILITY {
-// at::Half and at::BFloat16 should be treated as floating point
-template <typename T>
-struct is_floating_point
-    : std::integral_constant<
-          bool,
-          std::is_floating_point_v<T> || std::is_same_v<T, at::Half> ||
-              std::is_same_v<T, at::BFloat16>> {};
-
-template <typename T>
-constexpr bool is_floating_point_v = is_floating_point<T>::value;
-
 template <typename T>
 constexpr bool is_integer_v = std::is_integral_v<T>;
 
@@ -731,135 +720,6 @@ struct VecBoolType {
   using type = Vectorized<T>;
 };
 
-// There is an implicit conversion that would make this work if
-// these operators weren't template functions, but they are template
-// functions (and can't be moved to be non-member friends defined in
-// the class body as suggested in
-// https://stackoverflow.com/questions/9787593/implicit-type-conversion-with-template/9788255#9788255
-// because we have a lot of disparate specializations of
-// Vectorized). So, just explicitly make scalars work.
-#define VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_FUNC(name)   \
-  template <class T>                                       \
-  Vectorized<T> inline name(const Vectorized<T>& a, T b) { \
-    return name(a, Vectorized<T>(b));                      \
-  }                                                        \
-  template <class T>                                       \
-  Vectorized<T> inline name(T a, const Vectorized<T>& b) { \
-    return name(Vectorized<T>(a), b);                      \
-  }
-#define VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_OP(op) \
-  VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_FUNC(operator op)
-
-VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_OP(+)
-
-VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_OP(-)
-
-VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_OP(*)
-
-VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_OP(/)
-
-template <class T, typename std::enable_if_t<!is_floating_point_v<T>, int> = 0>
-Vectorized<T> inline operator%(const Vectorized<T>& a, const Vectorized<T>& b) {
-  return a - a / b * b;
-}
-
-VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_OP(%)
-
-template <class T>
-Vectorized<T> inline operator||(
-    const Vectorized<T>& a,
-    const Vectorized<T>& b) {
-  Vectorized<T> c;
-  for (int i = 0; i != Vectorized<T>::size(); i++) {
-    c[i] = a[i] || b[i];
-  }
-  return c;
-}
-
-VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_OP(||)
-
-template <
-    class T,
-    typename std::enable_if_t<c10::is_complex<T>::value, int> = 0>
-Vectorized<T> inline maximum(const Vectorized<T>& a, const Vectorized<T>& b) {
-  Vectorized<T> c;
-  for (int i = 0; i != Vectorized<T>::size(); i++) {
-    c[i] = (std::abs(a[i]) > std::abs(b[i])) ? a[i] : b[i];
-    if (_isnan(a[i])) {
-      // If either input is NaN, propagate a NaN.
-      // NOTE: The case where b[i] was NaN is handled correctly by the naive
-      // ternary operator above.
-      c[i] = a[i];
-    }
-  }
-  return c;
-}
-
-VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_FUNC(maximum)
-
-template <
-    class T,
-    typename std::enable_if_t<c10::is_complex<T>::value, int> = 0>
-Vectorized<T> inline minimum(const Vectorized<T>& a, const Vectorized<T>& b) {
-  Vectorized<T> c;
-  for (int i = 0; i != Vectorized<T>::size(); i++) {
-    c[i] = (std::abs(a[i]) < std::abs(b[i])) ? a[i] : b[i];
-    if (_isnan(a[i])) {
-      // If either input is NaN, propagate a NaN.
-      // NOTE: The case where b[i] was NaN is handled correctly by the naive
-      // ternary operator above.
-      c[i] = a[i];
-    }
-  }
-  return c;
-}
-
-VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_FUNC(minimum)
-
-#define VECTORIZED_SUPPORT_SCALARS_FOR_TERNARY_FUNC(name)       \
-  template <class T>                                            \
-  Vectorized<T> inline name(                                    \
-      const Vectorized<T>& a, const Vectorized<T>& b, T c) {    \
-    return name(a, b, Vectorized<T>(c));                        \
-  }                                                             \
-                                                                \
-  template <class T>                                            \
-  Vectorized<T> inline name(                                    \
-      const Vectorized<T>& a, T b, const Vectorized<T>& c) {    \
-    return name(a, Vectorized<T>(b), c);                        \
-  }                                                             \
-                                                                \
-  template <class T>                                            \
-  Vectorized<T> inline name(const Vectorized<T>& a, T b, T c) { \
-    return name(a, Vectorized<T>(b), Vectorized<T>(c));         \
-  }                                                             \
-                                                                \
-  template <class T>                                            \
-  Vectorized<T> inline name(                                    \
-      T a, const Vectorized<T>& b, const Vectorized<T>& c) {    \
-    return name(Vectorized<T>(a), b, c);                        \
-  }                                                             \
-                                                                \
-  template <class T>                                            \
-  Vectorized<T> inline name(T a, const Vectorized<T>& b, T c) { \
-    return name(Vectorized<T>(a), b, Vectorized<T>(c));         \
-  }                                                             \
-                                                                \
-  template <class T>                                            \
-  Vectorized<T> inline name(T a, T b, const Vectorized<T>& c) { \
-    return name(Vectorized<T>(a), Vectorized<T>(b), c);         \
-  }
-
-VECTORIZED_SUPPORT_SCALARS_FOR_TERNARY_FUNC(clamp)
-
-VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_FUNC(clamp_max)
-
-VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_FUNC(clamp_min)
-
-VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_OP(&)
-VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_OP(|)
-VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_OP(^)
-
 template <
     class T,
     typename std::
@@ -944,27 +804,6 @@ inline Vectorized<T>& operator>>=(Vectorized<T>& a, const Vectorized<T>& b) {
   a = a >> b;
   return a;
 }
-
-VECTORIZED_SUPPORT_SCALARS_FOR_TERNARY_FUNC(fmadd)
-
-VECTORIZED_SUPPORT_SCALARS_FOR_TERNARY_FUNC(fnmadd)
-
-VECTORIZED_SUPPORT_SCALARS_FOR_TERNARY_FUNC(fmsub)
-
-VECTORIZED_SUPPORT_SCALARS_FOR_TERNARY_FUNC(fnmsub)
-
-template <typename T>
-Vectorized<T> inline operator&&(
-    const Vectorized<T>& a,
-    const Vectorized<T>& b) {
-  Vectorized<T> ret;
-  for (int i = 0; i != Vectorized<T>::size(); i++) {
-    ret[i] = a[i] && b[i];
-  }
-  return ret;
-}
-
-VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_OP(&&)
 
 template <int64_t scale = 1, typename T = void>
 std::enable_if_t<
@@ -1066,87 +905,6 @@ inline Vectorized<T> convert_to_fp_of_same_size(
       });
   return Vectorized<T>::loadu(static_cast<const void*>(buffer.data()));
 }
-
-// clang-format off
-// Example inputs for AVX512:
-// a   Vectorized<float>   = {a0, b0, a1, b1, a2, b2, a3, b3, a4, b4, a5, b5, a6, b6, a7, b7}
-// b   Vectorized<float>   = {a8, b8, a9, b9, a10, b10, a11, b11, a12, b12, a13, b13, a14, b14, a15, b15}
-// returns:
-//           Vectorized<float>   = {a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15}
-//           Vectorized<float>   = {b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15}
-// Example inputs for AVX2: a           Vectorized<float>   = {a0, b0, a1, b1, a2, b2, a3, b3}
-//               b                      Vectorized<float>   = {a4, b4, a5, b5, a6, b6, a7, b7}
-//       returns:                       Vectorized<float>   = {a0, a1, a2, a3, a4, a5, a6, a7}
-//                                      Vectorized<float>   = {b0, b1, b2, b3, b4, b5, b6, b7}
-// clang-format on
-template <typename T>
-inline std::enable_if_t<
-    Vectorized<T>::size() % 2 == 0,
-    std::pair<Vectorized<T>, Vectorized<T>>>
-deinterleave2(const Vectorized<T>& a, const Vectorized<T>& b) {
-  static constexpr int size = Vectorized<T>::size();
-  static constexpr int half_size = size / 2;
-  std::array<T, size> a_arr{};
-  std::array<T, size> b_arr{};
-  std::array<T, size> buffer1{};
-  std::array<T, size> buffer2{};
-  a.store(a_arr.data());
-  b.store(b_arr.data());
-  for (const auto i : c10::irange(half_size)) {
-    buffer1[i] = a_arr[i * 2];
-    buffer1[half_size + i] = b_arr[i * 2];
-    buffer2[i] = a_arr[i * 2 + 1];
-    buffer2[half_size + i] = b_arr[i * 2 + 1];
-  }
-  return std::make_pair(
-      Vectorized<T>::loadu(buffer1.data()),
-      Vectorized<T>::loadu(buffer2.data()));
-}
-
-VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_FUNC(deinterleave2)
-
-// clang-format off
-// inverse operation of deinterleave2
-// Example inputs for AVX512:
-//  a       Vectorized<float>   = {a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15}
-//  b       Vectorized<float>   = {b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15}
-// returns, for AVX512:
-//          Vectorized<float>   = {a0, b0, a1, b1, a2, b2, a3, b3, a4, b4, a5, b5, a6, b6, a7, b7}
-//          Vectorized<float>   = {a8, b8, a9, b9, a10, b10, a11, b11, a12, b12, a13, b13, a14, b14, a15, b15}
-// Example inputs for AVX2 : a           Vectorized<float>   = {a0, a1, a2, a3, a4, a5, a6, a7}
-//                   b                   Vectorized<float>   = {b0, b1, b2, b3, b4, b5, b6, b7}
-//       returns:            Vectorized<float>   = {a0, b0, a1, b1, a2, b2, a3, b3}
-//                           Vectorized<float>   = {a4, b4, a5, b5, a6, b6, a7, b7}
-// clang-format on
-template <typename T>
-inline std::enable_if_t<
-    Vectorized<T>::size() % 2 == 0,
-    std::pair<Vectorized<T>, Vectorized<T>>>
-interleave2(const Vectorized<T>& a, const Vectorized<T>& b) {
-  static constexpr int size = Vectorized<T>::size();
-  static constexpr int half_size = size / 2;
-  std::array<T, size> a_arr{};
-  std::array<T, size> b_arr{};
-  std::array<T, size> buffer1{};
-  std::array<T, size> buffer2{};
-  a.store(a_arr.data());
-  b.store(b_arr.data());
-  for (const auto i : c10::irange(half_size)) {
-    buffer1[i * 2] = a_arr[i];
-    buffer1[i * 2 + 1] = b_arr[i];
-    buffer2[i * 2] = a_arr[half_size + i];
-    buffer2[i * 2 + 1] = b_arr[half_size + i];
-  }
-  return std::make_pair(
-      Vectorized<T>::loadu(buffer1.data()),
-      Vectorized<T>::loadu(buffer2.data()));
-}
-
-VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_FUNC(interleave2)
-
-#undef VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_FUNC
-#undef VECTORIZED_SUPPORT_SCALARS_FOR_BINARY_OP
-#undef VECTORIZED_SUPPORT_SCALARS_FOR_TERNARY_FUNC
 
 template <typename src_T, typename dst_T>
 inline void convert(const src_T* src, dst_T* dst, int64_t n) {
