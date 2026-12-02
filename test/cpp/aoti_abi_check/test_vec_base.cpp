@@ -1,7 +1,9 @@
 #include <gtest/gtest.h>
 
-#include <ATen/cpu/vec/vec.h>
 #include <torch/headeronly/cpu/vec/vec_base.h>
+#include <torch/headeronly/cpu/vec/vec_convert.h>
+#include <torch/headeronly/cpu/vec/vec_mask.h>
+#include <torch/headeronly/cpu/vec/vec_n.h>
 
 #include <vector>
 
@@ -10,11 +12,9 @@ namespace aot_inductor {
 
 template <typename T>
 void ExpectVecEqual(
-    const at::vec::Vectorized<T>& expected,
-    const at::vec::Vectorized<T>& actual) {
-  using Vec = at::vec::Vectorized<T>;
-  // Have to use std::vector for comparison because at::vec::Vectorized doesn't
-  // support operator[] on aarch64
+    const torch::headeronly::vec::Vectorized<T>& expected,
+    const torch::headeronly::vec::Vectorized<T>& actual) {
+  using Vec = torch::headeronly::vec::Vectorized<T>;
   std::vector<T> expected_data(Vec::size());
   std::vector<T> actual_data(Vec::size());
 
@@ -27,7 +27,7 @@ void ExpectVecEqual(
 }
 
 TEST(TestVecBase, TestAdd) {
-  using Vec = at::vec::Vectorized<int>;
+  using Vec = torch::headeronly::vec::Vectorized<int>;
   std::vector<int> a(1024, 1);
   std::vector<int> b(1024, 2);
   Vec a_vec = Vec::loadu(a.data());
@@ -40,7 +40,7 @@ TEST(TestVecBase, TestAdd) {
 }
 
 TEST(TestVecBase, TestMax) {
-  using Vec = at::vec::Vectorized<int>;
+  using Vec = torch::headeronly::vec::Vectorized<int>;
   std::vector<int> a(1024, -1);
   std::vector<int> b(1024, 2);
   Vec a_vec = Vec::loadu(a.data());
@@ -52,7 +52,7 @@ TEST(TestVecBase, TestMax) {
 }
 
 TEST(TestVecBase, TestMin) {
-  using Vec = at::vec::Vectorized<int>;
+  using Vec = torch::headeronly::vec::Vectorized<int>;
   std::vector<int> a(1024, -1);
   std::vector<int> b(1024, 2);
   Vec a_vec = Vec::loadu(a.data());
@@ -64,7 +64,7 @@ TEST(TestVecBase, TestMin) {
 }
 
 TEST(TestVecBase, TestClamp) {
-  using Vec = at::vec::Vectorized<float>;
+  using Vec = torch::headeronly::vec::Vectorized<float>;
   std::vector<float> a(1024, 2.0);
   std::vector<float> min(1024, -1.0);
   std::vector<float> max(1024, 1.0);
@@ -78,7 +78,7 @@ TEST(TestVecBase, TestClamp) {
 }
 
 TEST(TestVecBase, TestClampMax) {
-  using Vec = at::vec::Vectorized<float>;
+  using Vec = torch::headeronly::vec::Vectorized<float>;
   std::vector<float> a(1024, 2.0);
   std::vector<float> max(1024, 1.0);
   Vec a_vec = Vec::loadu(a.data());
@@ -90,7 +90,7 @@ TEST(TestVecBase, TestClampMax) {
 }
 
 TEST(TestVecBase, TestClampMin) {
-  using Vec = at::vec::Vectorized<float>;
+  using Vec = torch::headeronly::vec::Vectorized<float>;
   std::vector<float> a(1024, -2.0);
   std::vector<float> min(1024, -1.0);
   Vec a_vec = Vec::loadu(a.data());
@@ -102,7 +102,7 @@ TEST(TestVecBase, TestClampMin) {
 }
 
 TEST(TestVecBase, TestFmadd) {
-  using Vec = at::vec::Vectorized<int>;
+  using Vec = torch::headeronly::vec::Vectorized<int>;
   std::vector<int> a(1024, 2);
   std::vector<int> b(1024, 3);
   std::vector<int> c(1024, 4);
@@ -117,7 +117,7 @@ TEST(TestVecBase, TestFmadd) {
 }
 
 TEST(TestVecBase, TestFnmadd) {
-  using Vec = at::vec::Vectorized<int>;
+  using Vec = torch::headeronly::vec::Vectorized<int>;
   std::vector<int> a(1024, 2);
   std::vector<int> b(1024, 3);
   std::vector<int> c(1024, 4);
@@ -132,7 +132,7 @@ TEST(TestVecBase, TestFnmadd) {
 }
 
 TEST(TestVecBase, TestFmsub) {
-  using Vec = at::vec::Vectorized<int>;
+  using Vec = torch::headeronly::vec::Vectorized<int>;
   std::vector<int> a(1024, 2);
   std::vector<int> b(1024, 3);
   std::vector<int> c(1024, 4);
@@ -147,7 +147,7 @@ TEST(TestVecBase, TestFmsub) {
 }
 
 TEST(TestVecBase, TestFnmsub) {
-  using Vec = at::vec::Vectorized<int>;
+  using Vec = torch::headeronly::vec::Vectorized<int>;
   std::vector<int> a(1024, 2);
   std::vector<int> b(1024, 3);
   std::vector<int> c(1024, 4);
@@ -165,6 +165,34 @@ TEST(TestVecBase, TestSpecializationTraits) {
   EXPECT_EQ(
       torch::headeronly::vec::is_vec_specialized_for<int>::value,
       torch::headeronly::vec::is_vec_specialized_for_v<int>);
+}
+
+TEST(TestVecBase, TestVectorizedNAndMask) {
+  using namespace torch::headeronly::vec;
+  using Vec = Vectorized<int>;
+  using VecN = VectorizedN<int, 2>;
+  const VecN value(Vec(2), Vec(3));
+  EXPECT_EQ(
+      vec_reduce_all([](const Vec& a, const Vec& b) { return a + b; }, value),
+      5 * Vec::size());
+
+  const auto mask = VecMask<int, 2>::from(true);
+  EXPECT_TRUE(mask.all_masked());
+  EXPECT_TRUE((~mask).all_zero());
+}
+
+TEST(TestVecBase, TestStandaloneConversions) {
+  using namespace torch::headeronly::vec;
+  using FloatVec = Vectorized<float>;
+  using HalfVec = Vectorized<torch::headeronly::Half>;
+  const auto [lo, hi] = convert_to_float(HalfVec(torch::headeronly::Half(2.0f)));
+  ExpectVecEqual(FloatVec(2.0f), lo);
+  ExpectVecEqual(FloatVec(2.0f), hi);
+  ExpectVecEqual(
+      HalfVec(torch::headeronly::Half(2.0f)),
+      convert_from_float<torch::headeronly::Half>(lo, hi));
+  ExpectVecEqual(FloatVec(3.0f), convert<float>(Vectorized<int>(3)));
+  ExpectVecEqual(Vectorized<int>(3), round_convert<int>(FloatVec(2.75f)));
 }
 
 } // namespace aot_inductor

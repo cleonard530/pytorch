@@ -136,6 +136,7 @@ is_stateless_lambda
 is_type_condition
 
 # torch/headeronly/cpu/vec/vec_base.h
+Vectorized
 is_vec_specialized_for
 is_vec_specialized_for_v
 maximum
@@ -147,6 +148,19 @@ fmadd
 fnmadd
 fmsub
 fnmsub
+
+# torch/headeronly/cpu/vec/vec_convert.h
+convert
+round_convert
+convert_to_float
+convert_from_float
+
+# torch/headeronly/cpu/vec/vec_mask.h
+VecMask
+
+# torch/headeronly/cpu/vec/vec_n.h
+VectorizedN
+vec_reduce_all
 
 # aten/src/ATen/cpu/vec/vec.h
 Vectorized
