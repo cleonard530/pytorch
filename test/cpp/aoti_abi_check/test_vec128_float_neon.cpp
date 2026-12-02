@@ -78,8 +78,6 @@ TEST(TestVec128FloatNeon, TestConstructionAndTraits) {
   EXPECT_FLOAT_EQ(from_lanes[0], 0.5f);
   EXPECT_FLOAT_EQ(from_array[0], 0.5f);
 
-  static_assert(torch::headeronly::vec::is_vec_specialized_for<float>::value);
-  static_assert(torch::headeronly::vec::is_vec_specialized_for_v<float>);
   static_assert(std::is_same_v<Vec::value_type, float>);
   static_assert(std::is_same_v<Vec::size_type, int>);
   static_assert(Vec::size() == 4);
@@ -115,6 +113,18 @@ TEST(TestVec128FloatNeon, TestCoreHelpers) {
   ExpectFirstLaneEq(half.real(), 0.5f);
   ExpectFirstLaneEq(half.imag(), 0.0f);
   ExpectFirstLaneEq(half.conj(), 0.5f);
+  ExpectFirstLaneEq(Vec(0.0f).tanh(), 0.0f);
+
+  using namespace torch::headeronly::vec;
+  ExpectFirstLaneEq(maximum(half, one), 1.0f);
+  ExpectFirstLaneEq(minimum(half, one), 0.5f);
+  ExpectFirstLaneEq(clamp(Vec(0.0f), half, one), 0.5f);
+  ExpectFirstLaneEq(clamp_max(one, half), 0.5f);
+  ExpectFirstLaneEq(clamp_min(half, one), 1.0f);
+  ExpectFirstLaneEq(fmadd(half, one, one), 1.5f);
+  ExpectFirstLaneEq(fnmadd(half, one, one), 0.5f);
+  ExpectFirstLaneEq(fmsub(half, one, one), -0.5f);
+  ExpectFirstLaneEq(fnmsub(half, one, one), -1.5f);
 #else
   GTEST_SKIP() << "Requires AArch64 NEON";
 #endif

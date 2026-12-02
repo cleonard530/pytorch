@@ -1,18 +1,14 @@
 #pragma once
 
 #include <torch/headeronly/cpu/vec/intrinsics.h>
+#include <torch/headeronly/macros/Macros.h>
 
 #include <cmath>
 
-namespace at::vec::inline CPU_CAPABILITY {
-// Note [CPU_CAPABILITY namespace]
-// ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-// This header, and all of its subheaders, will be compiled with
-// different architecture flags for each supported set of vector
-// intrinsics. So we need to make sure they aren't inadvertently
-// linked together. We do this by declaring objects in an `inline
-// namespace` which changes the name mangling, but can still be
-// accessed as `at::vec`.
+HIDDEN_NAMESPACE_BEGIN(torch, headeronly, vec)
+inline namespace CPU_CAPABILITY {
+namespace detail {
+
 #if defined(CPU_CAPABILITY_SVE128) || defined(CPU_CAPABILITY_SVE256)
 // Implementation copied from Arm Optimized Routines:
 // https://github.com/ARM-software/optimized-routines/blob/master/math/aarch64/sve/expf.c
@@ -97,4 +93,6 @@ static inline svfloat32_t fexp_u20(svfloat32_t values) {
 }
 #endif
 
-} // namespace at::vec::inline CPU_CAPABILITY
+} // namespace detail
+} // namespace CPU_CAPABILITY
+HIDDEN_NAMESPACE_END(torch, headeronly, vec)

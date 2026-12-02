@@ -4,7 +4,7 @@
 // See Note [Do not compile initializers with AVX]
 
 #include <torch/headeronly/cpu/vec/intrinsics.h>
-#include <torch/headeronly/cpu/vec/vec_base.h>
+#include <torch/headeronly/macros/Macros.h>
 #include <torch/headeronly/native/Math.h>
 #include <torch/headeronly/native/cpu/zmath.h>
 #include <torch/headeronly/util/MathConstants.h>
@@ -13,23 +13,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <type_traits>
-
-#if defined(__aarch64__) && defined(AT_BUILD_ARM_VEC256_WITH_SLEEF)
-#include <sleef.h>
-#endif
 
 #if defined(CPU_CAPABILITY_SVE128)
 #include <torch/headeronly/cpu/vec/sve/vec_float.h>
 #endif
 
 C10_DIAGNOSTIC_PUSH_AND_IGNORED_IF_DEFINED("-Wswitch-default")
-
-// Sleef offers vectorized versions of some transcedentals
-// such as sin, cos, tan etc..
-// However for now opting for STL, since we are not building
-// with Sleef for mobile yet.
 
 // Right now contains only aarch64 implementation.
 // Due to follow two reasons aarch32 is not currently supported.
@@ -46,12 +38,6 @@ C10_DIAGNOSTIC_PUSH_AND_IGNORED_IF_DEFINED("-Wswitch-default")
 #error "Big endian is not supported."
 #endif
 
-#if defined(AT_BUILD_ARM_VEC256_WITH_SLEEF)
-#define USE_SLEEF(sleef_code, non_sleef_code) sleef_code
-#else
-#define USE_SLEEF(sleef_code, non_sleef_code) non_sleef_code
-#endif
-
 #if defined(__ARM_FEATURE_SVE)
 
 #include <arm_sve.h>
@@ -59,7 +45,16 @@ C10_DIAGNOSTIC_PUSH_AND_IGNORED_IF_DEFINED("-Wswitch-default")
 #if defined(__clang__) && (__clang_major__ >= 16)
 
 #include <arm_neon_sve_bridge.h>
+#endif
+#endif
 
+HIDDEN_NAMESPACE_BEGIN(torch, headeronly, vec)
+inline namespace CPU_CAPABILITY {
+
+#if defined(__ARM_FEATURE_SVE)
+namespace detail {
+
+#if defined(__clang__) && (__clang_major__ >= 16)
 static inline svfloat32_t neon_to_sve(float32x4_t v) {
   return svset_neonq(svundef_f32(), v);
 }
@@ -83,11 +78,8 @@ static inline float32x4_t sve_to_neon(svfloat32_t v) {
 }
 #endif
 
+} // namespace detail
 #endif
-
-namespace at::vec {
-// See Note [CPU_CAPABILITY namespace]
-inline namespace CPU_CAPABILITY {
 
 template <int index, bool mask_val>
 struct BlendRegs {
@@ -117,12 +109,22 @@ struct BlendRegs<index, false> {
   }
 };
 
-template <>
-struct is_vec_specialized_for<float> : std::bool_constant<true> {};
+// Standalone NEON FP32 vector. Scalar math uses the standard library.
+template <typename T>
+class Vectorized;
 
-template <>
-class Vectorized<float> {
- private:
+namespace detail {
+
+// The derived type preserves each API's return types and math selection.
+// Allow the default-visible ATen type to inherit this base. The standalone
+// instantiation inherits hidden visibility from its template argument.
+template <typename Derived>
+#if defined(__GNUC__) && !defined(_WIN32)
+class __attribute__((visibility("default"))) NeonVectorizedBase {
+#else
+class NeonVectorizedBase {
+#endif
+ protected:
   float32x4_t values;
 
  public:
@@ -131,22 +133,23 @@ class Vectorized<float> {
   static constexpr size_type size() {
     return 4;
   }
-  Vectorized() {
+  NeonVectorizedBase() {
     values = vmovq_n_f32(0);
   }
-  Vectorized(float32x4_t v) : values(v) {}
-  Vectorized(float val) : values{vdupq_n_f32(val)} {}
-  Vectorized(float val0, float val1, float val2, float val3)
+  NeonVectorizedBase(float32x4_t v) : values(v) {}
+  NeonVectorizedBase(float val) : values{vdupq_n_f32(val)} {}
+  NeonVectorizedBase(float val0, float val1, float val2, float val3)
       : values{val0, val1, val2, val3} {}
-  Vectorized(float (&arr)[4]) : Vectorized(arr[0], arr[1], arr[2], arr[3]) {}
+  NeonVectorizedBase(float (&arr)[4])
+      : NeonVectorizedBase(arr[0], arr[1], arr[2], arr[3]) {}
   operator float32x4_t() const {
     return values;
   }
   template <int64_t mask>
-  static Vectorized<float> blend(
-      const Vectorized<float>& a,
-      const Vectorized<float>& b) {
-    Vectorized<float> vec;
+  static Derived blend(
+      const Derived& a,
+      const Derived& b) {
+    Derived vec;
     vec.values = BlendRegs < 0,
     (mask & 0x01) != 0 > ::impl(a.values, b.values, vec.values);
     vec.values = BlendRegs < 1,
@@ -157,38 +160,34 @@ class Vectorized<float> {
     (mask & 0x08) != 0 > ::impl(a.values, b.values, vec.values);
     return vec;
   }
-  static Vectorized<float> blendv(
-      const Vectorized<float>& a,
-      const Vectorized<float>& b,
-      const Vectorized<float>& mask) {
-    // TODO
-    // NB: This requires that each value, i.e., each uint value,
-    // of the mask either all be zeros or all be 1s.
-    // We perhaps need some kind of an assert?
-    // But that will affect performance.
-    Vectorized<float> vec(mask.values);
+  static Derived blendv(
+      const Derived& a,
+      const Derived& b,
+      const Derived& mask) {
+    // Each mask lane must be all zeros or all ones.
+    Derived vec(mask.values);
     vec.values =
         vbslq_f32(vreinterpretq_u32_f32(vec.values), b.values, a.values);
     return vec;
   }
   template <typename step_t>
-  static Vectorized<float> arange(
+  static Derived arange(
       float base = 0.f,
       step_t step = static_cast<step_t>(1)) {
-    const Vectorized<float> base_vec(base);
-    const Vectorized<float> step_vec(step);
-    const Vectorized<float> step_sizes(0, 1, 2, 3);
+    const Derived base_vec(base);
+    const Derived step_vec(step);
+    const Derived step_sizes(0, 1, 2, 3);
     return fmadd(step_sizes, step_vec, base_vec);
   }
-  static Vectorized<float> set(
-      const Vectorized<float>& a,
-      const Vectorized<float>& b,
+  static Derived set(
+      const Derived& a,
+      const Derived& b,
       int64_t count = size()) {
     switch (count) {
       case 0:
         return a;
       case 1: {
-        Vectorized<float> vec;
+        Derived vec;
         static uint32x4_t mask_low = {0xFFFFFFFF, 0x0, 0x0, 0x0};
         vec.values = vreinterpretq_f32_u32(mask_low);
         vec.values =
@@ -196,7 +195,7 @@ class Vectorized<float> {
         return vec;
       }
       case 2: {
-        Vectorized<float> vec;
+        Derived vec;
         static uint32x4_t mask_low = {0xFFFFFFFF, 0xFFFFFFFF, 0x0, 0x0};
         vec.values = vreinterpretq_f32_u32(mask_low);
         vec.values =
@@ -204,7 +203,7 @@ class Vectorized<float> {
         return vec;
       }
       case 3: {
-        Vectorized<float> vec;
+        Derived vec;
         static uint32x4_t mask_low = {0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0x0};
         vec.values = vreinterpretq_f32_u32(mask_low);
         vec.values =
@@ -214,12 +213,12 @@ class Vectorized<float> {
     }
     return b;
   }
-  static Vectorized<float> loadu(const void* ptr, int64_t count = size()) {
+  static Derived loadu(const void* ptr, int64_t count = size()) {
     if (count == size()) {
       return vld1q_f32(reinterpret_cast<const float*>(ptr));
     } else {
       // Zero tail past `count`.
-      __at_align__ float tmp_values[size()] = {};
+      alignas(16) float tmp_values[size()] = {};
       std::memcpy(
           tmp_values,
           reinterpret_cast<const float*>(ptr),
@@ -242,12 +241,12 @@ class Vectorized<float> {
   // Once we specialize that implementation for ARM
   // this should be removed. TODO (kimishpatel)
   float operator[](int idx) const {
-    __at_align__ float tmp[size()];
+    alignas(16) float tmp[size()];
     store(tmp);
     return tmp[idx];
   }
   float operator[](int idx) {
-    __at_align__ float tmp[size()];
+    alignas(16) float tmp[size()];
     store(tmp);
     return tmp[idx];
   }
@@ -266,11 +265,11 @@ class Vectorized<float> {
   float reduce_max() const {
     return vmaxvq_f32(values);
   }
-  Vectorized<float> isnan() const {
+  Derived isnan() const {
     return vreinterpretq_f32_u32(vmvnq_u32(vceqq_f32(values, values)));
   }
   bool has_inf_nan() const {
-    __at_align__ float tmp[size()];
+    alignas(16) float tmp[size()];
     store(tmp);
     for (const auto i : c10::irange(size())) {
       if (torch::headeronly::_isnan(tmp[i]) ||
@@ -280,19 +279,19 @@ class Vectorized<float> {
     }
     return false;
   }
-  Vectorized<float> map(float (*const f)(float)) const {
-    __at_align__ float tmp[size()];
+  Derived map(float (*const f)(float)) const {
+    alignas(16) float tmp[size()];
     store(tmp);
     for (const auto i : c10::irange(size())) {
       tmp[i] = f(tmp[i]);
     }
     return loadu(tmp);
   }
-  Vectorized<float> map2(
-      const Vectorized<float>& second,
+  Derived map2(
+      const Derived& second,
       float (*const f)(float, float)) const {
-    __at_align__ float tmp[size()];
-    __at_align__ float tmp_second[size()];
+    alignas(16) float tmp[size()];
+    alignas(16) float tmp_second[size()];
     store(tmp);
     second.store(tmp_second);
     for (const auto i : c10::irange(size())) {
@@ -301,116 +300,112 @@ class Vectorized<float> {
     return loadu(tmp);
   }
   // A NaN (all bits set) where mask is true, this otherwise.
-  Vectorized<float> or_nan_if(const Vectorized<float>& mask) const {
-    return Vectorized<float>(vreinterpretq_f32_u32(
+  Derived or_nan_if(const Derived& mask) const {
+    return Derived(vreinterpretq_f32_u32(
         vorrq_u32(vreinterpretq_u32_f32(values), vreinterpretq_u32_f32(mask))));
   }
-  Vectorized<float> abs() const {
-    return Vectorized<float>(vabsq_f32(values));
+  Derived abs() const {
+    return Derived(vabsq_f32(values));
   }
-  Vectorized<float> angle() const {
-    auto zero = Vectorized<float>(0);
-    auto pi = Vectorized<float>(c10::pi<float>);
-    auto tmp = blendv(zero, pi, pi.copysign(*this) < zero);
-    return blendv(tmp, *this, isnan());
+  Derived angle() const {
+    auto zero = Derived(0);
+    auto pi = Derived(c10::pi<float>);
+    auto tmp = blendv(zero, pi, pi.copysign(derived()) < zero);
+    return blendv(tmp, derived(), isnan());
   }
-  Vectorized<float> real() const {
-    return *this;
+  Derived real() const {
+    return derived();
   }
-  Vectorized<float> imag() const {
-    return Vectorized<float>(0.f);
+  Derived imag() const {
+    return Derived(0.f);
   }
-  Vectorized<float> conj() const {
-    return *this;
+  Derived conj() const {
+    return derived();
   }
-#ifdef AT_VEC_CUSTOM_MATH
-#define DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC_WITH_SLEEF_NAME( \
-    name, sleef_name)                                                   \
-  Vectorized<float> name() const;
-#else
-#define DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC_WITH_SLEEF_NAME(      \
-    name, sleef_name)                                                        \
-  Vectorized<float> name() const {                                           \
-    return USE_SLEEF(Vectorized<float>(sleef_name(values)), map(std::name)); \
-  }
-#endif
 
-#define DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC(name)      \
-  DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC_WITH_SLEEF_NAME( \
-      name, Sleef_##name##f4_u10)
-
-  DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC(acos)
-#ifdef AT_VEC_CUSTOM_MATH
-  Vectorized<float> acosh() const;
-#else
+  Derived acos() const {
+    return map(std::acos);
+  }
   // Sleef acoshf/sinhf/coshf overflow for large float inputs where the scalar
   // C library returns finite results, because Sleef uses float-range
   // intermediates internally while the scalar C library uses double precision.
-  Vectorized<float> acosh() const {
+  Derived acosh() const {
     return map(std::acosh);
   }
-#endif
-  DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC(asin)
-  DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC(asinh)
-  DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC(atan)
-  DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC(atanh)
-
-#ifdef AT_VEC_CUSTOM_MATH
-#define DEFINE_SLEEF_COMPATIBLE_BINARY_ELEMENTWISE_FUNC_WITH_SLEEF_NAME( \
-    name, sleef_name)                                                    \
-  Vectorized<float> name(const Vectorized<float>& arg) const;
-#else
-#define DEFINE_SLEEF_COMPATIBLE_BINARY_ELEMENTWISE_FUNC_WITH_SLEEF_NAME( \
-    name, sleef_name)                                                    \
-  Vectorized<float> name(const Vectorized<float>& arg) const {           \
-    return USE_SLEEF(                                                    \
-        Vectorized<float>(sleef_name(values, arg.values)),               \
-        map2(arg, std::name));                                           \
+  Derived asin() const {
+    return map(std::asin);
   }
-#endif
+  Derived asinh() const {
+    return map(std::asinh);
+  }
+  Derived atan() const {
+    return map(std::atan);
+  }
+  Derived atanh() const {
+    return map(std::atanh);
+  }
 
-#define DEFINE_SLEEF_COMPATIBLE_BINARY_ELEMENTWISE_FUNC(name)      \
-  DEFINE_SLEEF_COMPATIBLE_BINARY_ELEMENTWISE_FUNC_WITH_SLEEF_NAME( \
-      name, Sleef_##name##f4_u10)
-
-  DEFINE_SLEEF_COMPATIBLE_BINARY_ELEMENTWISE_FUNC(atan2)
-  DEFINE_SLEEF_COMPATIBLE_BINARY_ELEMENTWISE_FUNC_WITH_SLEEF_NAME(
-      copysign,
-      Sleef_copysignf4)
-  Vectorized<float> erf() const;
-  DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC_WITH_SLEEF_NAME(
-      erfc,
-      Sleef_erfcf4_u15)
-#ifdef AT_VEC_CUSTOM_MATH
-  Vectorized<float> erfinv() const;
-#else
-  Vectorized<float> erfinv() const {
+  Derived atan2(const Derived& arg) const {
+    return map2(arg, std::atan2);
+  }
+  Derived copysign(const Derived& arg) const {
+    return map2(arg, std::copysign);
+  }
+  Derived erf() const {
+    // constants
+    const Derived neg_zero_vec(-0.f);
+    const Derived one_vec(1.0f);
+    const Derived p(0.3275911f);
+    const Derived p1(0.254829592f);
+    const Derived p2(-0.284496736f);
+    const Derived p3(1.421413741f);
+    const Derived p4(-1.453152027f);
+    const Derived p5(1.061405429f);
+    // sign(x)
+    auto sign_mask = neg_zero_vec & derived();
+    auto abs_vec = abs();
+    // t = 1 / (p * abs(x) + 1)
+    auto tmp0 = fmadd(p, abs_vec, one_vec);
+    auto t = one_vec / tmp0;
+    // r = p5 * t ^ 4 + p4 * t ^ 3 + p3 * t ^ 2 + p2 * t + p1
+    auto tmp1 = fmadd(p5, t, p4);
+    auto tmp2 = fmadd(tmp1, t, p3);
+    auto tmp3 = fmadd(tmp2, t, p2);
+    auto r = fmadd(tmp3, t, p1);
+    // - exp(- x * x)
+    auto pow_2 = derived() * derived();
+    auto neg_pow_2 = pow_2 ^ neg_zero_vec;
+    auto tmp4 = neg_pow_2.vexpq_f32_u20();
+    auto tmp5 = tmp4 ^ neg_zero_vec;
+    // erf(x) = sign(x) * (1 - r * t * exp(- x * x))
+    auto tmp6 = t * tmp5;
+    auto tmp7 = fmadd(tmp6, r, one_vec);
+    return tmp7 ^ sign_mask;
+  }
+  Derived erfc() const {
+    return map(std::erfc);
+  }
+  Derived erfinv() const {
     return map(torch::headeronly::calc_erfinv);
   }
-#endif
-  DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC(exp)
-#if defined(CPU_CAPABILITY_SVE128) && defined(AT_BUILD_ARM_VEC256_WITH_SLEEF)
-#ifdef AT_VEC_CUSTOM_MATH
-  Vectorized<float> exp2() const;
-#else
-  Vectorized<float> exp2() const {
-    return Vectorized<float>(
-        sve_to_neon(Sleef_exp2fx_u10sve(neon_to_sve(values))));
+  Derived exp() const {
+    return map(std::exp);
   }
-#endif
-#else
-  DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC(exp2)
-#endif
-  DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC(expm1)
-  // Implementation copied from Arm Optimized Routine
+  Derived exp2() const {
+    return map(std::exp2);
+  }
+  Derived expm1() const {
+    return map(std::expm1);
+  }
+  // From Arm Optimized Routines:
   // https://github.com/ARM-software/optimized-routines/blob/master/math/aarch64/advsimd/expf.c
-  inline Vectorized<float> vexpq_f32_u20() const {
-    // bail out to sleef if it's a special case:
+  Derived vexpq_f32_u20() const {
+    // Use the regular exponential for special cases:
     // i.e. there's an input s.t. |input| > 87.3....
     const float32x4_t special_bound = vdupq_n_f32(0x1.5d5e2ap+6f);
     uint32x4_t cmp = vcagtq_f32(values, special_bound);
     if (vpaddd_u64(vreinterpretq_u64_u32(cmp)) != 0) {
-      return exp();
+      return derived().exp();
     }
 
     const float32x4_t inv_ln2 = vdupq_n_f32(0x1.715476p+0f);
@@ -443,28 +438,29 @@ class Vectorized<float> {
 
     return vfmaq_f32(scale, poly, scale);
   }
+  Derived exp_u20() const {
 #if defined(CPU_CAPABILITY_SVE128)
-  // SVE128 uses the ASIMD wrapper type, but can still reuse the SVE exp
-  // helpers.
-  Vectorized<float> exp_u20() const {
     // special case to handle special inputs that are too large or too small
     // i.e. where there's at least one element x, s.t. |x| >= 87.3...
     svfloat32_t sve_values = neon_to_sve(values);
     svbool_t is_special_case =
         svacgt(svptrue_b32(), sve_values, 0x1.5d5e2ap+6f);
     if (svptest_any(svptrue_b32(), is_special_case)) {
-      return exp();
+      return derived().exp();
     }
-    return sve_to_neon(at::vec::exp_u20_fast_path(sve_values));
+    return sve_to_neon(exp_u20_fast_path(sve_values));
+#else
+    return vexpq_f32_u20();
+#endif
   }
-  Vectorized<float> fexp_u20() const {
-    return sve_to_neon(at::vec::fexp_u20(neon_to_sve(values)));
+#if defined(CPU_CAPABILITY_SVE128)
+  // SVE128 uses the ASIMD wrapper type, but can still reuse the SVE exp
+  // helpers.
+  Derived fexp_u20() const {
+    return sve_to_neon(detail::fexp_u20(neon_to_sve(values)));
   }
 #else
-  Vectorized<float> exp_u20() const {
-    return vexpq_f32_u20();
-  }
-  Vectorized<float> fexp_u20() const {
+  Derived fexp_u20() const {
     // fast exponential intended for cases where outputs will be downcasted to
     // FP16 / BF16 (e.g. attention softmax). Accurate within 1 ULP for FP16
     // Accurate within 1 ULP for BF16 for inputs in [-87.683, 88.376] & clamps
@@ -508,176 +504,189 @@ class Vectorized<float> {
     return y;
   }
 #endif
-  DEFINE_SLEEF_COMPATIBLE_BINARY_ELEMENTWISE_FUNC_WITH_SLEEF_NAME(
-      fmod,
-      Sleef_fmodf4)
-  DEFINE_SLEEF_COMPATIBLE_BINARY_ELEMENTWISE_FUNC_WITH_SLEEF_NAME(
-      hypot,
-      Sleef_hypotf4_u05)
-#ifdef AT_VEC_CUSTOM_MATH
-  Vectorized<float> i0() const;
-  Vectorized<float> i0e() const;
-  Vectorized<float> digamma() const;
-  Vectorized<float> igamma(const Vectorized<float>& x) const;
-  Vectorized<float> igammac(const Vectorized<float>& x) const;
-#else
-  Vectorized<float> i0() const {
+  Derived fmod(const Derived& arg) const {
+    return map2(arg, std::fmod);
+  }
+  Derived hypot(const Derived& arg) const {
+    return map2(arg, std::hypot);
+  }
+  Derived i0() const {
     return map(torch::headeronly::calc_i0);
   }
-  Vectorized<float> i0e() const {
+  Derived i0e() const {
     return map(torch::headeronly::calc_i0e);
   }
-  Vectorized<float> digamma() const {
+  Derived digamma() const {
     return map(torch::headeronly::calc_digamma);
   }
-  Vectorized<float> igamma(const Vectorized<float>& x) const {
+  Derived igamma(const Derived& x) const {
     return map2(x, torch::headeronly::calc_igamma);
   }
-  Vectorized<float> igammac(const Vectorized<float>& x) const {
+  Derived igammac(const Derived& x) const {
     return map2(x, torch::headeronly::calc_igammac);
   }
-#endif
-  DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC(log)
-  DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC(log10)
-  DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC(log1p)
-  DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC(log2)
-  DEFINE_SLEEF_COMPATIBLE_BINARY_ELEMENTWISE_FUNC_WITH_SLEEF_NAME(
-      nextafter,
-      Sleef_nextafterf4)
-  Vectorized<float> frac() const;
-  DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC_WITH_SLEEF_NAME(
-      sin,
-      Sleef_sinf4_u35)
+  Derived log() const {
+    return map(std::log);
+  }
+  Derived log10() const {
+    return map(std::log10);
+  }
+  Derived log1p() const {
+    return map(std::log1p);
+  }
+  Derived log2() const {
+    return map(std::log2);
+  }
+  Derived nextafter(const Derived& arg) const {
+    return map2(arg, std::nextafter);
+  }
+  Derived frac() const {
+    return derived() - this->trunc();
+  }
+  Derived sin() const {
+    return map(std::sin);
+  }
   // Sleef sinhf/coshf overflow for large float inputs where std::sinh/cosh
   // return finite results, because Sleef uses float-range intermediates
   // internally while the scalar C library uses double precision.
-#ifdef AT_VEC_CUSTOM_MATH
-  Vectorized<float> sinh() const;
-#else
-  Vectorized<float> sinh() const {
+  Derived sinh() const {
     return map(std::sinh);
   }
-#endif
-  DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC_WITH_SLEEF_NAME(
-      cos,
-      Sleef_cosf4_u35)
-#ifdef AT_VEC_CUSTOM_MATH
-  Vectorized<float> cosh() const;
-  Vectorized<float> ceil() const;
-  Vectorized<float> floor() const;
-#else
-  Vectorized<float> cosh() const {
+  Derived cos() const {
+    return map(std::cos);
+  }
+  Derived cosh() const {
     return map(std::cosh);
   }
-  Vectorized<float> ceil() const {
+  Derived ceil() const {
     return map(torch::headeronly::native::ceil_impl);
   }
-  Vectorized<float> floor() const {
+  Derived floor() const {
     return map(torch::headeronly::native::floor_impl);
   }
-#endif
-  Vectorized<float> neg() const {
-    return Vectorized<float>(vnegq_f32(values));
+  Derived neg() const {
+    return Derived(vnegq_f32(values));
   }
-#ifdef AT_VEC_CUSTOM_MATH
-  Vectorized<float> round() const;
-#else
-  Vectorized<float> round() const {
+  Derived round() const {
     // We do not use std::round because we would like to round midway numbers to
     // the nearest even integer.
     return map(torch::headeronly::native::round_impl);
   }
-#endif
-  DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC(tan)
-  DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC(tanh)
-  Vectorized<float> trunc() const {
-    return Vectorized<float>(vrndq_f32(values));
+  Derived tan() const {
+    return map(std::tan);
   }
-  DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC(lgamma)
-  Vectorized<float> sqrt() const {
-    return Vectorized<float>(vsqrtq_f32(values));
+  Derived tanh() const {
+    return map(std::tanh);
   }
-  Vectorized<float> reciprocal() const {
-    return Vectorized<float>(vdivq_f32(vdupq_n_f32(1.0f), values));
+  Derived trunc() const {
+    return Derived(vrndq_f32(values));
   }
-  Vectorized<float> rsqrt() const {
+  Derived lgamma() const {
+    return map(std::lgamma);
+  }
+  Derived sqrt() const {
+    return Derived(vsqrtq_f32(values));
+  }
+  Derived reciprocal() const {
+    return Derived(vdivq_f32(vdupq_n_f32(1.0f), values));
+  }
+  Derived rsqrt() const {
     return this->sqrt().reciprocal();
   }
-  DEFINE_SLEEF_COMPATIBLE_BINARY_ELEMENTWISE_FUNC(pow)
-  Vectorized<float> operator==(const Vectorized<float>& other) const {
-    return Vectorized<float>(
+  Derived pow(const Derived& arg) const {
+    return map2(arg, std::pow);
+  }
+  Derived operator==(const Derived& other) const {
+    return Derived(
         vreinterpretq_f32_u32(vceqq_f32(values, other.values)));
   }
 
-  Vectorized<float> operator!=(const Vectorized<float>& other) const {
+  Derived operator!=(const Derived& other) const {
     float32x4_t r0 =
         vreinterpretq_f32_u32(vmvnq_u32(vceqq_f32(values, other.values)));
-    return Vectorized<float>(r0);
+    return Derived(r0);
   }
 
-  Vectorized<float> operator<(const Vectorized<float>& other) const {
-    return Vectorized<float>(
+  Derived operator<(const Derived& other) const {
+    return Derived(
         vreinterpretq_f32_u32(vcltq_f32(values, other.values)));
   }
 
-  Vectorized<float> operator<=(const Vectorized<float>& other) const {
-    return Vectorized<float>(
+  Derived operator<=(const Derived& other) const {
+    return Derived(
         vreinterpretq_f32_u32(vcleq_f32(values, other.values)));
   }
 
-  Vectorized<float> operator>(const Vectorized<float>& other) const {
-    return Vectorized<float>(
+  Derived operator>(const Derived& other) const {
+    return Derived(
         vreinterpretq_f32_u32(vcgtq_f32(values, other.values)));
   }
 
-  Vectorized<float> operator>=(const Vectorized<float>& other) const {
-    return Vectorized<float>(
+  Derived operator>=(const Derived& other) const {
+    return Derived(
         vreinterpretq_f32_u32(vcgeq_f32(values, other.values)));
   }
 
-  Vectorized<float> eq(const Vectorized<float>& other) const;
-  Vectorized<float> ne(const Vectorized<float>& other) const;
-  Vectorized<float> gt(const Vectorized<float>& other) const;
-  Vectorized<float> ge(const Vectorized<float>& other) const;
-  Vectorized<float> lt(const Vectorized<float>& other) const;
-  Vectorized<float> le(const Vectorized<float>& other) const;
+  Derived eq(const Derived& other) const {
+    return (derived() == other) & Derived(1.0f);
+  }
+  Derived ne(const Derived& other) const {
+    return (derived() != other) & Derived(1.0f);
+  }
+  Derived gt(const Derived& other) const {
+    return (derived() > other) & Derived(1.0f);
+  }
+  Derived ge(const Derived& other) const {
+    return (derived() >= other) & Derived(1.0f);
+  }
+  Derived lt(const Derived& other) const {
+    return (derived() < other) & Derived(1.0f);
+  }
+  Derived le(const Derived& other) const {
+    return (derived() <= other) & Derived(1.0f);
+  }
+
+ private:
+  const Derived& derived() const {
+    return static_cast<const Derived&>(*this);
+  }
 };
 
+} // namespace detail
+
 template <>
-Vectorized<float> inline operator+(
+class Vectorized<float> : public detail::NeonVectorizedBase<Vectorized<float>> {
+  using Base = detail::NeonVectorizedBase<Vectorized<float>>;
+
+ public:
+  using Base::Base;
+};
+
+inline Vectorized<float> operator+(
     const Vectorized<float>& a,
     const Vectorized<float>& b) {
   return Vectorized<float>(vaddq_f32(a, b));
 }
 
-template <>
-Vectorized<float> inline operator-(
+inline Vectorized<float> operator-(
     const Vectorized<float>& a,
     const Vectorized<float>& b) {
   return Vectorized<float>(vsubq_f32(a, b));
 }
 
-template <>
-Vectorized<float> inline operator*(
+inline Vectorized<float> operator*(
     const Vectorized<float>& a,
     const Vectorized<float>& b) {
   return Vectorized<float>(vmulq_f32(a, b));
 }
 
-template <>
-Vectorized<float> inline operator/(
+inline Vectorized<float> operator/(
     const Vectorized<float>& a,
     const Vectorized<float>& b) {
   return Vectorized<float>(vdivq_f32(a, b));
 }
 
-// frac. Implement this here so we can use subtraction
-inline Vectorized<float> Vectorized<float>::frac() const {
-  return *this - this->trunc();
-}
-
-template <>
-Vectorized<float> inline maximum(
+inline Vectorized<float> maximum(
     const Vectorized<float>& a,
     const Vectorized<float>& b) {
   return Vectorized<float>(vmaxq_f32(a, b));
@@ -685,157 +694,112 @@ Vectorized<float> inline maximum(
 
 // Implements the IEEE 754 201X `minimum` operation, which propagates NaN if
 // either input is a NaN.
-template <>
-Vectorized<float> inline minimum(
+inline Vectorized<float> minimum(
     const Vectorized<float>& a,
     const Vectorized<float>& b) {
   return Vectorized<float>(vminq_f32(a, b));
 }
 
-template <>
-Vectorized<float> inline clamp(
+inline Vectorized<float> clamp(
     const Vectorized<float>& a,
     const Vectorized<float>& min,
     const Vectorized<float>& max) {
   return minimum(max, maximum(min, a));
 }
 
-template <>
-Vectorized<float> inline clamp_max(
+inline Vectorized<float> clamp_max(
     const Vectorized<float>& a,
     const Vectorized<float>& max) {
   return minimum(max, a);
 }
 
-template <>
-Vectorized<float> inline clamp_min(
+inline Vectorized<float> clamp_min(
     const Vectorized<float>& a,
     const Vectorized<float>& min) {
   return maximum(min, a);
 }
 
-template <>
-Vectorized<float> inline operator&(
+inline Vectorized<float> operator&(
     const Vectorized<float>& a,
     const Vectorized<float>& b) {
   return Vectorized<float>(vreinterpretq_f32_u32(
       vandq_u32(vreinterpretq_u32_f32(a), vreinterpretq_u32_f32(b))));
 }
 
-template <>
-Vectorized<float> inline operator|(
+inline Vectorized<float> operator|(
     const Vectorized<float>& a,
     const Vectorized<float>& b) {
   return Vectorized<float>(vreinterpretq_f32_u32(
       vorrq_u32(vreinterpretq_u32_f32(a), vreinterpretq_u32_f32(b))));
 }
 
-template <>
-Vectorized<float> inline operator^(
+inline Vectorized<float> operator^(
     const Vectorized<float>& a,
     const Vectorized<float>& b) {
   return Vectorized<float>(vreinterpretq_f32_u32(
       veorq_u32(vreinterpretq_u32_f32(a), vreinterpretq_u32_f32(b))));
 }
 
-inline Vectorized<float> Vectorized<float>::eq(
-    const Vectorized<float>& other) const {
-  return (*this == other) & Vectorized<float>(1.0f);
-}
-
-inline Vectorized<float> Vectorized<float>::ne(
-    const Vectorized<float>& other) const {
-  return (*this != other) & Vectorized<float>(1.0f);
-}
-
-inline Vectorized<float> Vectorized<float>::gt(
-    const Vectorized<float>& other) const {
-  return (*this > other) & Vectorized<float>(1.0f);
-}
-
-inline Vectorized<float> Vectorized<float>::ge(
-    const Vectorized<float>& other) const {
-  return (*this >= other) & Vectorized<float>(1.0f);
-}
-
-inline Vectorized<float> Vectorized<float>::lt(
-    const Vectorized<float>& other) const {
-  return (*this < other) & Vectorized<float>(1.0f);
-}
-
-inline Vectorized<float> Vectorized<float>::le(
-    const Vectorized<float>& other) const {
-  return (*this <= other) & Vectorized<float>(1.0f);
-}
-
 #if defined(__clang__) && defined(__ARM_FEATURE_SVE)
 
 // Clang uses FMAD and FMLA interchangeably, depending on the result register
 
-template <>
-Vectorized<float> inline fmadd(
+inline Vectorized<float> fmadd(
     const Vectorized<float>& a,
     const Vectorized<float>& b,
     const Vectorized<float>& c) {
-  return sve_to_neon(svmad_f32_x(
-      svptrue_b32(), neon_to_sve(a), neon_to_sve(b), neon_to_sve(c)));
+  return detail::sve_to_neon(svmad_f32_x(
+      svptrue_b32(), detail::neon_to_sve(a), detail::neon_to_sve(b), detail::neon_to_sve(c)));
 }
 
-template <>
-Vectorized<float> inline fnmadd(
+inline Vectorized<float> fnmadd(
     const Vectorized<float>& a,
     const Vectorized<float>& b,
     const Vectorized<float>& c) {
-  return sve_to_neon(svmsb_f32_x(
-      svptrue_b32(), neon_to_sve(a), neon_to_sve(b), neon_to_sve(c)));
+  return detail::sve_to_neon(svmsb_f32_x(
+      svptrue_b32(), detail::neon_to_sve(a), detail::neon_to_sve(b), detail::neon_to_sve(c)));
 }
 
-template <>
-Vectorized<float> inline fmsub(
+inline Vectorized<float> fmsub(
     const Vectorized<float>& a,
     const Vectorized<float>& b,
     const Vectorized<float>& c) {
-  return sve_to_neon(svnmsb_f32_x(
-      svptrue_b32(), neon_to_sve(a), neon_to_sve(b), neon_to_sve(c)));
+  return detail::sve_to_neon(svnmsb_f32_x(
+      svptrue_b32(), detail::neon_to_sve(a), detail::neon_to_sve(b), detail::neon_to_sve(c)));
 }
 
-template <>
-Vectorized<float> inline fnmsub(
+inline Vectorized<float> fnmsub(
     const Vectorized<float>& a,
     const Vectorized<float>& b,
     const Vectorized<float>& c) {
-  return sve_to_neon(svnmad_f32_x(
-      svptrue_b32(), neon_to_sve(a), neon_to_sve(b), neon_to_sve(c)));
+  return detail::sve_to_neon(svnmad_f32_x(
+      svptrue_b32(), detail::neon_to_sve(a), detail::neon_to_sve(b), detail::neon_to_sve(c)));
 }
 
 #else
 
-template <>
-Vectorized<float> inline fmadd(
+inline Vectorized<float> fmadd(
     const Vectorized<float>& a,
     const Vectorized<float>& b,
     const Vectorized<float>& c) {
   return Vectorized<float>(vfmaq_f32(c, a, b));
 }
 
-template <>
-Vectorized<float> inline fnmadd(
+inline Vectorized<float> fnmadd(
     const Vectorized<float>& a,
     const Vectorized<float>& b,
     const Vectorized<float>& c) {
   return Vectorized<float>(vfmsq_f32(c, a, b));
 }
 
-template <>
-Vectorized<float> inline fmsub(
+inline Vectorized<float> fmsub(
     const Vectorized<float>& a,
     const Vectorized<float>& b,
     const Vectorized<float>& c) {
   return Vectorized<float>(vnegq_f32(vfmsq_f32(c, a, b)));
 }
 
-template <>
-Vectorized<float> inline fnmsub(
+inline Vectorized<float> fnmsub(
     const Vectorized<float>& a,
     const Vectorized<float>& b,
     const Vectorized<float>& c) {
@@ -844,45 +808,8 @@ Vectorized<float> inline fnmsub(
 
 #endif
 
-#ifndef AT_VEC_CUSTOM_MATH
-inline Vectorized<float> Vectorized<float>::erf() const {
-  // constants
-  const Vectorized<float> neg_zero_vec(-0.f);
-  const Vectorized<float> one_vec(1.0f);
-  const Vectorized<float> p(0.3275911f);
-  const Vectorized<float> p1(0.254829592f);
-  const Vectorized<float> p2(-0.284496736f);
-  const Vectorized<float> p3(1.421413741f);
-  const Vectorized<float> p4(-1.453152027f);
-  const Vectorized<float> p5(1.061405429f);
-  // sign(x)
-  auto sign_mask = neg_zero_vec & *this;
-  auto abs_vec = this->abs();
-  // t = 1 / (p * abs(x) + 1)
-  auto tmp0 = fmadd(p, abs_vec, one_vec);
-  auto t = one_vec / tmp0;
-  // r = p5 * t ^ 4 + p4 * t ^ 3 + p3 * t ^ 2 + p2 * t + p1
-  auto tmp1 = fmadd(p5, t, p4);
-  auto tmp2 = fmadd(tmp1, t, p3);
-  auto tmp3 = fmadd(tmp2, t, p2);
-  auto r = fmadd(tmp3, t, p1);
-  // - exp(- x * x)
-  auto pow_2 = (*this) * (*this);
-  auto neg_pow_2 = pow_2 ^ neg_zero_vec;
-  auto tmp4 = neg_pow_2.vexpq_f32_u20();
-  auto tmp5 = tmp4 ^ neg_zero_vec;
-  // erf(x) = sign(x) * (1 - r * t * exp(- x * x))
-  auto tmp6 = t * tmp5;
-  auto tmp7 = fmadd(tmp6, r, one_vec);
-  return tmp7 ^ sign_mask;
-}
-#endif
-#undef DEFINE_SLEEF_COMPATIBLE_BINARY_ELEMENTWISE_FUNC
-#undef DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC
-#undef DEFINE_SLEEF_COMPATIBLE_BINARY_ELEMENTWISE_FUNC_WITH_SLEEF_NAME
-#undef DEFINE_SLEEF_COMPATIBLE_UNARY_ELEMENTWISE_FUNC_WITH_SLEEF_NAME
 } // namespace CPU_CAPABILITY
-} // namespace at::vec
+HIDDEN_NAMESPACE_END(torch, headeronly, vec)
 
 #endif // defined(__aarch64__)
 
