@@ -37,6 +37,7 @@ set(AOTI_ABI_CHECK_TEST_SRCS
   ${AOTI_ABI_CHECK_TEST_ROOT}/test_typetraits.cpp
   ${AOTI_ABI_CHECK_TEST_ROOT}/test_vec.cpp
   ${AOTI_ABI_CHECK_TEST_ROOT}/test_vec128_float_neon.cpp
+  ${AOTI_ABI_CHECK_TEST_ROOT}/test_vec128_reduced_precision_neon.cpp
   ${AOTI_ABI_CHECK_TEST_ROOT}/test_vec_half.cpp
   ${AOTI_ABI_CHECK_TEST_ROOT}/test_zmath.cpp
 )

@@ -147,6 +147,31 @@ size
 # torch/headeronly/cpu/vec/vec128/vec128_float_neon.h
 VectorizedNeonF32
 
+# torch/headeronly/cpu/vec/vec128/vec128_half_neon.h
+VectorizedNeonF16
+convert_float_half
+convert_half_float
+clamp
+clamp_max
+clamp_min
+fmadd
+maximum
+minimum
+fmsub
+fnmadd
+fnmsub
+
+# torch/headeronly/cpu/vec/vec128/vec128_bfloat16_neon.h
+VectorizedNeonBF16
+convert_bfloat16_float
+convert_float_bfloat16
+clamp
+clamp_max
+clamp_min
+fmadd
+maximum
+minimum
+
 # torch/headeronly/cpu/vec/vec_half.h
 float2half_scalar
 half2float_scalar
