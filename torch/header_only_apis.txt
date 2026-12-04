@@ -144,6 +144,9 @@ maximum
 minimum
 size
 
+# torch/headeronly/cpu/vec/vec128/vec128_float_neon.h
+VectorizedNeonF32
+
 # torch/headeronly/cpu/vec/vec_half.h
 float2half_scalar
 half2float_scalar
