@@ -1,16 +1,18 @@
 #include <gtest/gtest.h>
 
-#include <ATen/cpu/vec/vec.h>
+#include <torch/headeronly/cpu/vec/vec.h>
 
 namespace torch {
 namespace aot_inductor {
 
+namespace vec = torch::headeronly::vec;
+
 template <typename T>
 void ExpectVecEqual(
-    const at::vec::Vectorized<T>& expected,
-    const at::vec::Vectorized<T>& actual) {
-  using Vec = at::vec::Vectorized<T>;
-  // Have to use std::vector for comparison because at::vec::Vectorized doesn't
+    const vec::Vectorized<T>& expected,
+    const vec::Vectorized<T>& actual) {
+  using Vec = vec::Vectorized<T>;
+  // Have to use std::vector for comparison because vec::Vectorized doesn't
   // support operator[] on aarch64
   std::vector<T> expected_data(Vec::size());
   std::vector<T> actual_data(Vec::size());
@@ -24,7 +26,7 @@ void ExpectVecEqual(
 }
 
 TEST(TestVec, TestAdd) {
-  using Vec = at::vec::Vectorized<int>;
+  using Vec = vec::Vectorized<int>;
   std::vector<int> a(1024, 1);
   std::vector<int> b(1024, 2);
   Vec a_vec = Vec::loadu(a.data());
@@ -37,24 +39,24 @@ TEST(TestVec, TestAdd) {
 }
 
 TEST(TestVec, TestMax) {
-  using Vec = at::vec::Vectorized<int>;
+  using Vec = vec::Vectorized<int>;
   std::vector<int> a(1024, -1);
   std::vector<int> b(1024, 2);
   Vec a_vec = Vec::loadu(a.data());
   Vec b_vec = Vec::loadu(b.data());
-  Vec actual_vec = at::vec::maximum(a_vec, b_vec);
+  Vec actual_vec = vec::maximum(a_vec, b_vec);
   Vec expected_vec = b_vec;
 
   ExpectVecEqual(expected_vec, actual_vec);
 }
 
 TEST(TestVec, TestMin) {
-  using Vec = at::vec::Vectorized<int>;
+  using Vec = vec::Vectorized<int>;
   std::vector<int> a(1024, -1);
   std::vector<int> b(1024, 2);
   Vec a_vec = Vec::loadu(a.data());
   Vec b_vec = Vec::loadu(b.data());
-  Vec actual_vec = at::vec::minimum(a_vec, b_vec);
+  Vec actual_vec = vec::minimum(a_vec, b_vec);
   Vec expected_vec = a_vec;
 
   ExpectVecEqual(expected_vec, actual_vec);
@@ -63,22 +65,22 @@ TEST(TestVec, TestMin) {
 TEST(TestVec, TestConvert) {
   std::vector<int> a(1024, -1);
   std::vector<float> b(1024, -1.0);
-  at::vec::Vectorized<int> a_vec = at::vec::Vectorized<int>::loadu(a.data());
-  at::vec::Vectorized<float> b_vec =
-      at::vec::Vectorized<float>::loadu(b.data());
-  auto actual_vec = at::vec::convert<float>(a_vec);
+  vec::Vectorized<int> a_vec = vec::Vectorized<int>::loadu(a.data());
+  vec::Vectorized<float> b_vec =
+      vec::Vectorized<float>::loadu(b.data());
+  auto actual_vec = vec::convert<float>(a_vec);
   auto expected_vec = b_vec;
 
   ExpectVecEqual(expected_vec, actual_vec);
 }
 
 TEST(TestVec, TestClampMin) {
-  using Vec = at::vec::Vectorized<float>;
+  using Vec = vec::Vectorized<float>;
   std::vector<float> a(1024, -2.0);
   std::vector<float> min(1024, -1.0);
   Vec a_vec = Vec::loadu(a.data());
   Vec min_vec = Vec::loadu(min.data());
-  Vec actual_vec = at::vec::clamp_min(a_vec, min_vec);
+  Vec actual_vec = vec::clamp_min(a_vec, min_vec);
   Vec expected_vec = min_vec;
 
   ExpectVecEqual(expected_vec, actual_vec);

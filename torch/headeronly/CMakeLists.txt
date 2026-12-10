@@ -21,6 +21,8 @@ configure_file(
 file(GLOB HEADERONLY_HEADERS CONFIGURE_DEPENDS
     core/**/*.h
     cpu/**/*.h
+    cpu/vec/*/*.h
+    cpu/vec/vec256/vsx/*.h
     cuda/*.h
     cuda/detail/*.h
     macros/*.h
