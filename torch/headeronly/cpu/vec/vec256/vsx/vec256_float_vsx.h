@@ -252,12 +252,12 @@ class Vectorized<float> {
   }
 
   bool has_inf_nan() const {
-    for (const auto i : c10::irange(size() / 2)) {
+    for (const auto i : torch::headeronly::irange(size() / 2)) {
       if (torch::headeronly::_isnan(_vec0[i]) || torch::headeronly::_isinf(_vec0[i])) {
         return true;
       }
     }
-    for (const auto i : c10::irange(size() / 2)) {
+    for (const auto i : torch::headeronly::irange(size() / 2)) {
       if (torch::headeronly::_isnan(_vec1[i]) || torch::headeronly::_isinf(_vec1[i])) {
         return true;
       }
@@ -329,8 +329,8 @@ class Vectorized<float> {
   Vectorized<float> angle() const {
     auto tmp = blendv(
         Vectorized<float>(0),
-        Vectorized<float>(c10::pi<float>),
-        Vectorized<float>(c10::pi<float>).copysign(*this) <
+        Vectorized<float>(torch::headeronly::pi<float>),
+        Vectorized<float>(torch::headeronly::pi<float>).copysign(*this) <
             Vectorized<float>(0));
     return blendv(tmp, *this, isnan());
   }

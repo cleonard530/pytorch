@@ -303,7 +303,7 @@ class Vectorized<int16_t> {
   Vectorized<int16_t> angle() const {
     return blendv(
         Vectorized<int16_t>(0),
-        Vectorized<int16_t>(c10::pi<int16_t>),
+        Vectorized<int16_t>(torch::headeronly::pi<int16_t>),
         *this < Vectorized<int16_t>(0));
   }
   Vectorized<int16_t> real() const {

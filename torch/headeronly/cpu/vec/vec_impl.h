@@ -34,13 +34,13 @@ struct VecHoldType {
 };
 
 template <>
-struct VecHoldType<Vectorized<BFloat16>> {
-  using hold_type = BFloat16;
+struct VecHoldType<Vectorized<torch::headeronly::BFloat16>> {
+  using hold_type = torch::headeronly::BFloat16;
 };
 
 template <>
-struct VecHoldType<Vectorized<Half>> {
-  using hold_type = Half;
+struct VecHoldType<Vectorized<torch::headeronly::Half>> {
+  using hold_type = torch::headeronly::Half;
 };
 
 template <typename VT>

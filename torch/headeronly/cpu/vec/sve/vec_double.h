@@ -184,7 +184,7 @@ class Vectorized<double> {
   Vectorized<double> angle() const {
     const auto nan_vec = svdup_n_f64(NAN);
     const auto nan_mask = svcmpuo_f64(ptrue, values, ZERO_F64);
-    const auto pi = svdup_n_f64(c10::pi<double>);
+    const auto pi = svdup_n_f64(torch::headeronly::pi<double>);
 
     const auto neg_mask =
         svcmplt_n_s64(ptrue, svreinterpret_s64_f64(values), 0);

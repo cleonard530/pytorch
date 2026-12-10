@@ -160,11 +160,11 @@ template <
     typename std::enable_if_t<is_reduced_floating_point_v<T>, int> = 0>
 inline void cvt_to_fp32(const __m128i& a, __m256& o);
 template <>
-inline void cvt_to_fp32<BFloat16>(const __m128i& a, __m256& o) {
+inline void cvt_to_fp32<torch::headeronly::BFloat16>(const __m128i& a, __m256& o) {
   cvtbf16_fp32(a, o);
 }
 template <>
-inline void cvt_to_fp32<Half>(const __m128i& a, __m256& o) {
+inline void cvt_to_fp32<torch::headeronly::Half>(const __m128i& a, __m256& o) {
   cvtfp16_fp32(a, o);
 }
 
@@ -173,11 +173,11 @@ template <
     typename std::enable_if_t<is_reduced_floating_point_v<T>, int> = 0>
 inline void cvt_to_fp32(const __m256i& a, __m256& o1, __m256& o2);
 template <>
-inline void cvt_to_fp32<BFloat16>(const __m256i& a, __m256& o1, __m256& o2) {
+inline void cvt_to_fp32<torch::headeronly::BFloat16>(const __m256i& a, __m256& o1, __m256& o2) {
   cvtbf16_fp32(a, o1, o2);
 }
 template <>
-inline void cvt_to_fp32<Half>(const __m256i& a, __m256& o1, __m256& o2) {
+inline void cvt_to_fp32<torch::headeronly::Half>(const __m256i& a, __m256& o1, __m256& o2) {
   cvtfp16_fp32(a, o1, o2);
 }
 
@@ -187,21 +187,21 @@ template <
     typename std::enable_if_t<is_reduced_floating_point_v<T>, int> = 0>
 inline __m256i cvt_from_fp32(const __m256& a, const __m256& b);
 template <>
-inline __m256i cvt_from_fp32<BFloat16, false>(
+inline __m256i cvt_from_fp32<torch::headeronly::BFloat16, false>(
     const __m256& a,
     const __m256& b) {
   return cvtfp32_bf16(a, b);
 }
 template <>
-inline __m256i cvt_from_fp32<BFloat16, true>(const __m256& a, const __m256& b) {
+inline __m256i cvt_from_fp32<torch::headeronly::BFloat16, true>(const __m256& a, const __m256& b) {
   return merge_compare_result(a, b);
 }
 template <>
-inline __m256i cvt_from_fp32<Half, false>(const __m256& a, const __m256& b) {
+inline __m256i cvt_from_fp32<torch::headeronly::Half, false>(const __m256& a, const __m256& b) {
   return cvtfp32_fp16(a, b);
 }
 template <>
-inline __m256i cvt_from_fp32<Half, true>(const __m256& a, const __m256& b) {
+inline __m256i cvt_from_fp32<torch::headeronly::Half, true>(const __m256& a, const __m256& b) {
   return cvtfp32_fp16(a, b);
 }
 
@@ -438,7 +438,7 @@ class Vectorized16 {
           _mm256_set1_ps(std::numeric_limits<float>::quiet_NaN());
       const auto not_nan_mask = _mm256_cmp_ps(values_2, values_2, _CMP_EQ_OQ);
       const auto nan_mask = _mm256_cmp_ps(not_nan_mask, zero_vec, _CMP_EQ_OQ);
-      const auto pi = _mm256_set1_ps(c10::pi<float>);
+      const auto pi = _mm256_set1_ps(torch::headeronly::pi<float>);
 
       auto angle = _mm256_blendv_ps(zero_vec, pi, values_2);
       angle = _mm256_blendv_ps(angle, nan_vec, nan_mask);
@@ -844,7 +844,7 @@ static inline Vectorized<T> binary_op_as_fp32(
   inline void load_fp32_from_##name(                                        \
       const type* data, Vectorized<float>& out) {                           \
     __at_align__ float values[Vectorized<float>::size()];                   \
-    for (const auto k : c10::irange(Vectorized<float>::size())) {           \
+    for (const auto k : torch::headeronly::irange(Vectorized<float>::size())) {           \
       values[k] = data[k];                                                  \
     }                                                                       \
     out = Vectorized<float>::loadu(values);                                 \

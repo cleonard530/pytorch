@@ -267,7 +267,7 @@ class Vectorized<float> {
   Vectorized<float> angle() const {
     const auto nan_vec = svdup_n_f32(NAN);
     const auto nan_mask = svcmpuo_f32(ptrue, values, ZERO_F32);
-    const auto pi = svdup_n_f32(c10::pi<float>);
+    const auto pi = svdup_n_f32(torch::headeronly::pi<float>);
 
     const auto neg_mask =
         svcmplt_n_s32(ptrue, svreinterpret_s32_f32(values), 0);
@@ -388,10 +388,10 @@ class Vectorized<float> {
     if (svptest_any(svptrue_b32(), is_special_case)) {
       return exp();
     }
-    return at::vec::exp_u20_fast_path(values);
+    return torch::headeronly::vec::exp_u20_fast_path(values);
   }
   Vectorized<float> fexp_u20() const {
-    return at::vec::fexp_u20(values);
+    return torch::headeronly::vec::fexp_u20(values);
   }
 #ifdef AT_VEC_CUSTOM_MATH
   Vectorized<float> fmod(const Vectorized<float>& q) const;
@@ -814,12 +814,12 @@ inline void convert(const float* src, float* dst, int64_t n) {
 
 // The Half conversions below access Half values as their only member.
 static_assert(
-    std::is_standard_layout_v<at::Half> &&
-    std::is_same_v<decltype(at::Half::x), uint16_t> &&
-    sizeof(at::Half) == sizeof(uint16_t));
+    std::is_standard_layout_v<torch::headeronly::Half> &&
+    std::is_same_v<decltype(torch::headeronly::Half::x), uint16_t> &&
+    sizeof(torch::headeronly::Half) == sizeof(uint16_t));
 
 template <>
-inline void convert(const float* src, at::Half* dst, int64_t n) {
+inline void convert(const float* src, torch::headeronly::Half* dst, int64_t n) {
   const int64_t fraction = n % Vectorized<float>::size();
   // Access the values as their uint16_t member: GCC assumes that float16_t
   // accesses cannot alias at::Half (strict aliasing).
@@ -843,7 +843,7 @@ inline void convert(const float* src, at::Half* dst, int64_t n) {
 }
 
 template <>
-inline void convert(const at::Half* src, float* dst, int64_t n) {
+inline void convert(const torch::headeronly::Half* src, float* dst, int64_t n) {
   const int64_t fraction = n % Vectorized<float>::size();
   // Access the values as their uint16_t member, as above.
   auto src_u16 = reinterpret_cast<const uint16_t*>(src);

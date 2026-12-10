@@ -12,11 +12,11 @@ struct VecScalarType {
   using type = scalar_t;
 };
 template <>
-struct VecScalarType<BFloat16> {
+struct VecScalarType<torch::headeronly::BFloat16> {
   using type = float;
 };
 template <>
-struct VecScalarType<Half> {
+struct VecScalarType<torch::headeronly::Half> {
   using type = float;
 };
 
@@ -40,30 +40,30 @@ inline void load_to_float(const scalar_t* data, Vectorized<float>& out);
 
 #if !defined(CPU_CAPABILITY_AVX512)
 template <>
-inline void load_to_float<BFloat16>(
-    const BFloat16* data,
+inline void load_to_float<torch::headeronly::BFloat16>(
+    const torch::headeronly::BFloat16* data,
     Vectorized<float>& out1,
     Vectorized<float>& out2) {
   load_fp32_from_bf16(data, out1, out2);
 }
 
 template <>
-inline void load_to_float<Half>(
-    const Half* data,
+inline void load_to_float<torch::headeronly::Half>(
+    const torch::headeronly::Half* data,
     Vectorized<float>& out1,
     Vectorized<float>& out2) {
   load_fp32_from_fp16(data, out1, out2);
 }
 
 template <>
-inline void load_to_float<BFloat16>(
-    const BFloat16* data,
+inline void load_to_float<torch::headeronly::BFloat16>(
+    const torch::headeronly::BFloat16* data,
     Vectorized<float>& out) {
   load_fp32_from_bf16(data, out);
 }
 
 template <>
-inline void load_to_float<Half>(const Half* data, Vectorized<float>& out) {
+inline void load_to_float<torch::headeronly::Half>(const torch::headeronly::Half* data, Vectorized<float>& out) {
   load_fp32_from_fp16(data, out);
 }
 

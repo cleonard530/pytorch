@@ -233,7 +233,7 @@ class Vectorized<int32_t> {
   Vectorized<int32_t> angle() const {
     return blendv(
         Vectorized<int32_t>(0),
-        Vectorized<int32_t>(c10::pi<int32_t>),
+        Vectorized<int32_t>(torch::headeronly::pi<int32_t>),
         *this < Vectorized<int32_t>(0));
   }
   Vectorized<int32_t> real() const {

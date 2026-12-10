@@ -23,9 +23,9 @@ namespace vec {
 
 inline namespace CPU_CAPABILITY {
 
-DEFINE_CLAMP_FUNCS(c10::quint8)
-DEFINE_CLAMP_FUNCS(c10::qint8)
-DEFINE_CLAMP_FUNCS(c10::qint32)
+DEFINE_CLAMP_FUNCS(torch::headeronly::quint8)
+DEFINE_CLAMP_FUNCS(torch::headeronly::qint8)
+DEFINE_CLAMP_FUNCS(torch::headeronly::qint32)
 DEFINE_CLAMP_FUNCS(int16_t)
 DEFINE_CLAMP_FUNCS(int32_t)
 DEFINE_CLAMP_FUNCS(int64_t)
@@ -131,10 +131,10 @@ inline void convert(const int64_t* src, double* dst, int64_t n) {
 // Generic implementation to fix compiler error
 // TO-DO : Add optimized version for ppc64
 inline std::tuple<Vectorized<float>, Vectorized<float>> convert_half_float(
-    const Vectorized<Half>& a) {
-  constexpr int64_t K = Vectorized<Half>::size();
+    const Vectorized<torch::headeronly::Half>& a) {
+  constexpr int64_t K = Vectorized<torch::headeronly::Half>::size();
   __at_align__ float arr[K];
-  __at_align__ Half arr2[K];
+  __at_align__ torch::headeronly::Half arr2[K];
   a.store(arr2);
   convert(arr2, arr, K);
   return std::make_tuple(
@@ -142,16 +142,16 @@ inline std::tuple<Vectorized<float>, Vectorized<float>> convert_half_float(
       Vectorized<float>::loadu(arr + Vectorized<float>::size()));
 }
 
-inline Vectorized<Half> convert_float_half(
+inline Vectorized<torch::headeronly::Half> convert_float_half(
     const Vectorized<float>& a,
     const Vectorized<float>& b) {
-  constexpr int64_t K = Vectorized<Half>::size();
+  constexpr int64_t K = Vectorized<torch::headeronly::Half>::size();
   __at_align__ float arr[K];
-  __at_align__ Half arr2[K];
+  __at_align__ torch::headeronly::Half arr2[K];
   a.store(arr);
   b.store(arr + Vectorized<float>::size());
   convert(arr, arr2, K);
-  return Vectorized<Half>::loadu(arr2);
+  return Vectorized<torch::headeronly::Half>::loadu(arr2);
 };
 
 template <>

@@ -147,7 +147,7 @@ class Vectorized<double> {
   Vectorized<double> map(double (*const f)(double)) const {
     __at_align__ double tmp[size()];
     store(tmp);
-    for (const auto i : c10::irange(size())) {
+    for (const auto i : torch::headeronly::irange(size())) {
       tmp[i] = f(tmp[i]);
     }
     return loadu(tmp);
@@ -169,7 +169,7 @@ class Vectorized<double> {
         _mm512_mask_set1_epi64(zero_vector, not_nan_mask, 0xFFFFFFFFFFFFFFFF);
     const auto nan_mask =
         _mm512_cmp_pd_mask(_mm512_castsi512_pd(not_nan), zero_vec, _CMP_EQ_OQ);
-    const auto pi = _mm512_set1_pd(c10::pi<double>);
+    const auto pi = _mm512_set1_pd(torch::headeronly::pi<double>);
 
     const auto neg_mask = _mm512_movepi64_mask(_mm512_castpd_si512(values));
     auto angle = _mm512_mask_blend_pd(neg_mask, zero_vec, pi);
@@ -253,7 +253,7 @@ class Vectorized<double> {
     __at_align__ double tmp_x[size()];
     store(tmp);
     x.store(tmp_x);
-    for (const auto i : c10::irange(size())) {
+    for (const auto i : torch::headeronly::irange(size())) {
       tmp[i] = torch::headeronly::calc_igamma(tmp[i], tmp_x[i]);
     }
     return loadu(tmp);
@@ -263,7 +263,7 @@ class Vectorized<double> {
     __at_align__ double tmp_x[size()];
     store(tmp);
     x.store(tmp_x);
-    for (const auto i : c10::irange(size())) {
+    for (const auto i : torch::headeronly::irange(size())) {
       tmp[i] = torch::headeronly::calc_igammac(tmp[i], tmp_x[i]);
     }
     return loadu(tmp);

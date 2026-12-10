@@ -154,7 +154,7 @@ class Vectorized<float> {
   Vectorized<float> map(float (*const f)(float)) const {
     __at_align__ float tmp[size()];
     store(tmp);
-    for (const auto i : c10::irange(size())) {
+    for (const auto i : torch::headeronly::irange(size())) {
       tmp[i] = f(tmp[i]);
     }
     return loadu(tmp);
@@ -173,7 +173,7 @@ class Vectorized<float> {
         _mm256_set1_ps(std::numeric_limits<float>::quiet_NaN());
     const auto not_nan_mask = _mm256_cmp_ps(values, values, _CMP_EQ_OQ);
     const auto nan_mask = _mm256_cmp_ps(not_nan_mask, zero_vec, _CMP_EQ_OQ);
-    const auto pi = _mm256_set1_ps(c10::pi<float>);
+    const auto pi = _mm256_set1_ps(torch::headeronly::pi<float>);
 
     auto angle = _mm256_blendv_ps(zero_vec, pi, values);
     angle = _mm256_blendv_ps(angle, nan_vec, nan_mask);
@@ -496,7 +496,7 @@ class Vectorized<float> {
     __at_align__ float tmp_x[size()];
     store(tmp);
     x.store(tmp_x);
-    for (const auto i : c10::irange(size())) {
+    for (const auto i : torch::headeronly::irange(size())) {
       tmp[i] = torch::headeronly::calc_igamma(tmp[i], tmp_x[i]);
     }
     return loadu(tmp);
@@ -506,7 +506,7 @@ class Vectorized<float> {
     __at_align__ float tmp_x[size()];
     store(tmp);
     x.store(tmp_x);
-    for (const auto i : c10::irange(size())) {
+    for (const auto i : torch::headeronly::irange(size())) {
       tmp[i] = torch::headeronly::calc_igammac(tmp[i], tmp_x[i]);
     }
     return loadu(tmp);
@@ -811,7 +811,7 @@ Vectorized<float> inline fnmsub(
 
 // TODO: rewrite with ATEN vectorized (need to add unpack and shuffle)
 // Used by Inductor CPP codegen for micro gemm
-inline void transpose_block(at::vec::VectorizedN<float, 8>& input) {
+inline void transpose_block(torch::headeronly::vec::VectorizedN<float, 8>& input) {
   __m256 temp0[8];
   // unpacking and interleaving 32-bit elements
   // a0  b0  a1  b1  a4  b4  a5  b5
@@ -885,7 +885,7 @@ inline void transpose_mxn<float, 8, 8>(
     float* dst,
     int64_t ld_dst) {
   // load from src to registers
-  at::vec::VectorizedN<float, 8> input;
+  torch::headeronly::vec::VectorizedN<float, 8> input;
   // a: a0  a1  a2  a3  a4  a5  a6  a7
   // b: b0  b1  b2  b3  b4  b5  b6  b7
   // c: c0  c1  c2  c3  c4  c5  c6  c7

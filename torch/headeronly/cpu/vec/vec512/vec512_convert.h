@@ -22,7 +22,7 @@ template <>
 struct VecConvert<int64_t, 2, int32_t, 1> {
   static inline VectorizedN<int64_t, 2> apply(
       const VectorizedN<int32_t, 1>& src) {
-    at::vec::VectorizedN<int64_t, 2> result;
+    torch::headeronly::vec::VectorizedN<int64_t, 2> result;
     result[0] = _mm512_cvtepi32_epi64(_mm512_castsi512_si256(src[0]));
     result[1] = _mm512_cvtepi32_epi64(_mm512_extracti32x8_epi32(src[0], 1));
     return result;

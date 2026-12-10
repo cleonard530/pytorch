@@ -181,7 +181,7 @@ class Vectorized<double> {
   }
   Vectorized<double> angle() const {
     auto zero = Vectorized<double>(0.0);
-    auto pi = Vectorized<double>(c10::pi<double>);
+    auto pi = Vectorized<double>(torch::headeronly::pi<double>);
     auto tmp = blendv(
         zero,
         pi,

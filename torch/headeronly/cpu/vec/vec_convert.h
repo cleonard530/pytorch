@@ -26,7 +26,7 @@ struct VecConvert {
     // aarch64 ("Don't know how to widen the operands for INSERT_SUBVECTOR"),
     // first seen in the BFloat16/double instantiation of cpu_flash_attention.
     for (int i = 0; i < count; i++) {
-      dst_buf[i] = c10::convert<dst_t>(src_buf[i]);
+      dst_buf[i] = torch::headeronly::convert<dst_t>(src_buf[i]);
     }
     return VectorizedN<dst_t, dst_n>::loadu(dst_buf, count);
   }
@@ -54,7 +54,7 @@ struct VecRoundConvert {
         static_cast<src_t>(std::numeric_limits<dst_t>::min());
     constexpr auto max_val =
         static_cast<src_t>(std::numeric_limits<dst_t>::max());
-    for (const auto i : c10::irange(count)) {
+    for (const auto i : torch::headeronly::irange(count)) {
       dst_buf[i] = static_cast<dst_t>(
           std::clamp(std::round(src_buf[i]), min_val, max_val));
     }

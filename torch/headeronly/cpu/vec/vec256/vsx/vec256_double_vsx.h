@@ -203,10 +203,10 @@ class Vectorized<double> {
   double& operator[](int idx) = delete;
   Vectorized<double> map(double (*const f)(double)) const {
     Vectorized<double> ret;
-    for (const auto i : c10::irange(size() / 2)) {
+    for (const auto i : torch::headeronly::irange(size() / 2)) {
       ret._vec0[i] = f(_vec0[i]);
     }
-    for (const auto i : c10::irange(size() / 2)) {
+    for (const auto i : torch::headeronly::irange(size() / 2)) {
       ret._vec1[i] = f(_vec1[i]);
     }
     return ret;
@@ -216,10 +216,10 @@ class Vectorized<double> {
       double (*const f)(double, double),
       const Vectorized<double>& other) const {
     Vectorized<double> ret;
-    for (const auto i : c10::irange(size() / 2)) {
+    for (const auto i : torch::headeronly::irange(size() / 2)) {
       ret._vec0[i] = f(_vec0[i], other._vec0[i]);
     }
-    for (const auto i : c10::irange(size() / 2)) {
+    for (const auto i : torch::headeronly::irange(size() / 2)) {
       ret._vec1[i] = f(_vec1[i], other._vec1[i]);
     }
     return ret;
@@ -288,8 +288,8 @@ class Vectorized<double> {
   Vectorized<double> angle() const {
     auto tmp = blendv(
         Vectorized<double>(0),
-        Vectorized<double>(c10::pi<double>),
-        Vectorized<double>(c10::pi<double>).copysign(*this) <
+        Vectorized<double>(torch::headeronly::pi<double>),
+        Vectorized<double>(torch::headeronly::pi<double>).copysign(*this) <
             Vectorized<double>(0));
     return blendv(tmp, *this, isnan());
   }
@@ -412,12 +412,12 @@ class Vectorized<double> {
     return ret._nor();
   }
   bool has_inf_nan() const {
-    for (const auto i : c10::irange(size() / 2)) {
+    for (const auto i : torch::headeronly::irange(size() / 2)) {
       if (torch::headeronly::_isnan(_vec0[i]) || torch::headeronly::_isinf(_vec0[i])) {
         return true;
       }
     }
-    for (const auto i : c10::irange(size() / 2)) {
+    for (const auto i : torch::headeronly::irange(size() / 2)) {
       if (torch::headeronly::_isnan(_vec1[i]) || torch::headeronly::_isinf(_vec1[i])) {
         return true;
       }
