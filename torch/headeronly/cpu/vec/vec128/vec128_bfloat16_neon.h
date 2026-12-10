@@ -243,6 +243,7 @@ class Vectorized<torch::headeronly::BFloat16> : public Vectorized16<
   }
 
  public:
+  using headeronly_vector_tag = std::true_type;
   using Vectorized16::Vectorized16;
 
   Vectorized() = default;
@@ -446,7 +447,7 @@ class Vectorized<torch::headeronly::BFloat16> : public Vectorized16<
   Vectorized ge(const Vectorized& other) const;
   Vectorized lt(const Vectorized& other) const;
   Vectorized le(const Vectorized& other) const;
-}; // Vectorized<c10::BFloat16>
+}; // Vectorized<ctorch::headeronly::BFloat16>
 
 inline std::tuple<Vectorized<float>, Vectorized<float>> convert_bfloat16_float(
     const Vectorized<torch::headeronly::BFloat16>& a) {

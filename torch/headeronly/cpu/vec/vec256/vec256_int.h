@@ -49,6 +49,7 @@ class Vectorized<int64_t> : public Vectorizedi {
   static const Vectorized<int64_t> ones;
 
  public:
+  using headeronly_vector_tag = std::true_type;
   using value_type = int64_t;
   using size_type = int;
   static constexpr size_type size() {
@@ -188,6 +189,7 @@ class Vectorized<int32_t> : public Vectorizedi {
   static const Vectorized<int32_t> ones;
 
  public:
+  using headeronly_vector_tag = std::true_type;
   using value_type = int32_t;
   static constexpr int size() {
     return 8;
@@ -405,6 +407,7 @@ class Vectorized<int16_t> : public Vectorizedi {
   static const Vectorized<int16_t> ones;
 
  public:
+  using headeronly_vector_tag = std::true_type;
   using value_type = int16_t;
   static constexpr int size() {
     return 16;
@@ -953,6 +956,7 @@ struct is_vec_specialized_for<int8_t> : std::bool_constant<true> {};
 template <>
 class Vectorized<int8_t> : public Vectorized8<int8_t> {
  public:
+  using headeronly_vector_tag = std::true_type;
   using Vectorized8::Vectorized8;
 
   Vectorized<int8_t> neg() const;
@@ -994,6 +998,7 @@ struct is_vec_specialized_for<uint8_t> : std::bool_constant<true> {};
 template <>
 class Vectorized<uint8_t> : public Vectorized8<uint8_t> {
  public:
+  using headeronly_vector_tag = std::true_type;
   using Vectorized8::Vectorized8;
 
   Vectorized<uint8_t> neg() const;

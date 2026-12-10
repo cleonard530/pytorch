@@ -27,6 +27,7 @@ class Vectorized<float> {
   __m256 values;
 
  public:
+  using headeronly_vector_tag = std::true_type;
   using value_type = float;
   using size_type = int;
   static constexpr size_type size() {
@@ -811,7 +812,7 @@ Vectorized<float> inline fnmsub(
 
 // TODO: rewrite with ATEN vectorized (need to add unpack and shuffle)
 // Used by Inductor CPP codegen for micro gemm
-inline void transpose_block(torch::headeronly::vec::VectorizedN<float, 8>& input) {
+inline void transpose_block(::at::vec::VectorizedN<float, 8>& input) {
   __m256 temp0[8];
   // unpacking and interleaving 32-bit elements
   // a0  b0  a1  b1  a4  b4  a5  b5
@@ -885,7 +886,7 @@ inline void transpose_mxn<float, 8, 8>(
     float* dst,
     int64_t ld_dst) {
   // load from src to registers
-  torch::headeronly::vec::VectorizedN<float, 8> input;
+  ::at::vec::VectorizedN<float, 8> input;
   // a: a0  a1  a2  a3  a4  a5  a6  a7
   // b: b0  b1  b2  b3  b4  b5  b6  b7
   // c: c0  c1  c2  c3  c4  c5  c6  c7

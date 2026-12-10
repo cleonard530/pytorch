@@ -27,6 +27,7 @@ class Vectorized<int64_t> {
   } __attribute__((__may_alias__));
 
  public:
+  using headeronly_vector_tag = std::true_type;
   using value_type = int64_t;
   using vec_internal_type = vint64;
   using vec_internal_mask_type = vbool64;

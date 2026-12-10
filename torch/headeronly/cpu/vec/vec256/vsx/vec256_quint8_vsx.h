@@ -53,6 +53,7 @@ struct Vectorized<torch::headeronly::quint8> {
   } __attribute__((__may_alias__));
 
  public:
+  using headeronly_vector_tag = std::true_type;
   Vectorized() = default;
   using size_type = int;
   static constexpr size_type size() {

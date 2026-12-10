@@ -1,9 +1,12 @@
 #pragma once
 
 #include <torch/headeronly/cpu/vec/intrinsics.h>
-#include <torch/headeronly/cpu/vec/vec_namespace.h>
+#include <torch/headeronly/macros/Macros.h>
 
 // See Note [CPU_CAPABILITY namespace]
+HIDDEN_NAMESPACE_BEGIN(at, vec)
+HIDDEN_NAMESPACE_END(at, vec)
+
 namespace at::vec::inline CPU_CAPABILITY {
 
 #if (defined(CPU_CAPABILITY_AVX2) || defined(CPU_CAPABILITY_AVX512)) && \
@@ -47,3 +50,11 @@ static inline float half2float_scalar(uint16_t val) {
 #endif
 
 } // namespace at::vec::inline CPU_CAPABILITY
+
+#if (defined(CPU_CAPABILITY_AVX2) || defined(CPU_CAPABILITY_AVX512)) && \
+    !defined(__APPLE__)
+HIDDEN_NAMESPACE_BEGIN(torch, headeronly, vec)
+using ::at::vec::float2half_scalar;
+using ::at::vec::half2float_scalar;
+HIDDEN_NAMESPACE_END(torch, headeronly, vec)
+#endif

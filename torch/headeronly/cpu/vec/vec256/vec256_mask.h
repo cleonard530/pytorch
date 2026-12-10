@@ -84,17 +84,17 @@ struct VecMaskLoad<
       const T* ptr,
       const VecMask<mask_t, 1>& vec_mask) {
     auto int64_mask = vec_mask.template cast<int64_t, 2>();
-    auto result = torch::headeronly::vec::VectorizedN<T, 2>();
+    auto result = ::at::vec::VectorizedN<T, 2>();
     if constexpr (std::is_same_v<T, double>) {
       result[0] = _mm256_maskload_pd(ptr, int64_mask[0]);
       result[1] = _mm256_maskload_pd(
-          ptr + torch::headeronly::vec::Vectorized<T>::size(), int64_mask[1]);
+          ptr + ::at::vec::Vectorized<T>::size(), int64_mask[1]);
     } else {
       result[0] = _mm256_maskload_epi64(
           reinterpret_cast<const long long*>(ptr), int64_mask[0]);
       result[1] = _mm256_maskload_epi64(
           reinterpret_cast<const long long*>(
-              ptr + torch::headeronly::vec::Vectorized<T>::size()),
+              ptr + ::at::vec::Vectorized<T>::size()),
           int64_mask[1]);
     }
     return result;

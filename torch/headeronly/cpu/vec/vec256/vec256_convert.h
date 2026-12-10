@@ -97,9 +97,9 @@ template <>
 struct VecConvert<float, 1, int64_t, 2> {
   static inline VectorizedN<float, 1> apply(
       const VectorizedN<int64_t, 2>& src) {
-    auto low_double = torch::headeronly::vec::convert_to_fp_of_same_size<double>(src[0]);
+    auto low_double = ::at::vec::convert_to_fp_of_same_size<double>(src[0]);
     auto low = _mm256_cvtpd_ps(low_double);
-    auto high_double = torch::headeronly::vec::convert_to_fp_of_same_size<double>(src[1]);
+    auto high_double = ::at::vec::convert_to_fp_of_same_size<double>(src[1]);
     auto high = _mm256_cvtpd_ps(high_double);
     return Vectorized<float>(
         _mm256_insertf128_ps(_mm256_castps128_ps256(low), high, 1));
@@ -114,7 +114,7 @@ struct VecConvert<int64_t, 2, float, 1> {
     // Check: https://stackoverflow.com/questions/41144668
     float buffer[8];
     src.store(buffer);
-    torch::headeronly::vec::VectorizedN<int64_t, 2> result;
+    ::at::vec::VectorizedN<int64_t, 2> result;
     result[0] = Vectorized<int64_t>(
         static_cast<int64_t>(buffer[0]),
         static_cast<int64_t>(buffer[1]),
@@ -145,7 +145,7 @@ template <>
 struct VecConvert<int64_t, 2, int32_t, 1> {
   static inline VectorizedN<int64_t, 2> apply(
       const VectorizedN<int32_t, 1>& src) {
-    torch::headeronly::vec::VectorizedN<int64_t, 2> result;
+    ::at::vec::VectorizedN<int64_t, 2> result;
     result[0] = _mm256_cvtepi32_epi64(_mm256_castsi256_si128(src[0]));
     result[1] = _mm256_cvtepi32_epi64(_mm256_extracti128_si256(src[0], 1));
     return result;
@@ -219,14 +219,14 @@ struct VecConvert<
     2,
     typename std::enable_if_t<is_8bit_integer_v<dst_t>, void>> {
   static inline VectorizedN<dst_t, 1> apply(const VectorizedN<float, 2>& src) {
-    torch::headeronly::vec::Vectorized<dst_t> vec1 = convert_float_to_int8<dst_t>(src[0]);
-    torch::headeronly::vec::Vectorized<dst_t> vec2 = convert_float_to_int8<dst_t>(src[1]);
+    ::at::vec::Vectorized<dst_t> vec1 = convert_float_to_int8<dst_t>(src[0]);
+    ::at::vec::Vectorized<dst_t> vec2 = convert_float_to_int8<dst_t>(src[1]);
     __m128 lane2 = _mm256_castps256_ps128(_mm256_castsi256_ps(vec2));
     __m256 combined = _mm256_insertf128_ps(_mm256_castsi256_ps(vec1), lane2, 1);
     // Shuffle [191:128] bit from combined in to [127:64] bit of result
     __m256i result =
         _mm256_permute4x64_epi64(_mm256_castps_si256(combined), 0b11011000);
-    return torch::headeronly::vec::Vectorized<dst_t>(result);
+    return ::at::vec::Vectorized<dst_t>(result);
   }
 };
 

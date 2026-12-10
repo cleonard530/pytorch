@@ -34,7 +34,6 @@
 #include <torch/headeronly/cpu/vec/intrinsics.h>
 #include <torch/headeronly/native/Math.h>
 #include <torch/headeronly/native/cpu/zmath.h>
-#include <torch/headeronly/cpu/vec/vec_namespace.h>
 #include <torch/headeronly/macros/Macros.h>
 #include <torch/headeronly/util/BFloat16-math.h>
 #include <torch/headeronly/util/BFloat16.h>
@@ -98,6 +97,9 @@ Windows llvm will not have this definition.
 #endif // CPU_CAPABILITY_AVX512
 
 // See Note [CPU_CAPABILITY namespace]
+HIDDEN_NAMESPACE_BEGIN(at, vec)
+HIDDEN_NAMESPACE_END(at, vec)
+
 namespace at::vec::inline CPU_CAPABILITY {
 // at::Half and at::BFloat16 should be treated as floating point
 template <typename T>
@@ -197,6 +199,18 @@ struct Vectorized {
   __at_align__ std::array<T, VECTOR_WIDTH / sizeof(T)> values{};
 
  public:
+#if !defined(CPU_CAPABILITY_ZVECTOR)
+  using headeronly_vector_tag = std::bool_constant<
+      std::is_integral_v<T> || std::is_same_v<T, float> ||
+      std::is_same_v<T, double> || std::is_same_v<T, torch::headeronly::Half> ||
+      std::is_same_v<T, torch::headeronly::BFloat16>
+#if !defined(__VSX__) && !defined(CPU_CAPABILITY_VSX)
+      || std::is_same_v<T, torch::headeronly::complex<float>> ||
+      std::is_same_v<T, torch::headeronly::complex<double>>
+#endif
+      >;
+#endif
+
   using value_type = T;
   using size_type = int;
 

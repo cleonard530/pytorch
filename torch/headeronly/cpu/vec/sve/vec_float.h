@@ -122,6 +122,7 @@ class Vectorized<float> {
   vls_float32_t values;
 
  public:
+  using headeronly_vector_tag = std::true_type;
   using value_type = float;
   using size_type = int;
   static constexpr size_type size() {
@@ -388,10 +389,10 @@ class Vectorized<float> {
     if (svptest_any(svptrue_b32(), is_special_case)) {
       return exp();
     }
-    return torch::headeronly::vec::exp_u20_fast_path(values);
+    return ::at::vec::exp_u20_fast_path(values);
   }
   Vectorized<float> fexp_u20() const {
-    return torch::headeronly::vec::fexp_u20(values);
+    return ::at::vec::fexp_u20(values);
   }
 #ifdef AT_VEC_CUSTOM_MATH
   Vectorized<float> fmod(const Vectorized<float>& q) const;

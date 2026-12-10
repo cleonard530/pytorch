@@ -8,6 +8,18 @@ namespace aot_inductor {
 namespace vec = torch::headeronly::vec;
 
 template <typename T>
+concept HasHeaderOnlyVector = requires { typename vec::Vectorized<T>; };
+
+static_assert(HasHeaderOnlyVector<int>);
+#if defined(__VSX__) || defined(CPU_CAPABILITY_VSX)
+static_assert(HasHeaderOnlyVector<torch::headeronly::qint8>);
+#else
+static_assert(!HasHeaderOnlyVector<torch::headeronly::qint8>);
+static_assert(!HasHeaderOnlyVector<torch::headeronly::quint8>);
+static_assert(!HasHeaderOnlyVector<torch::headeronly::qint32>);
+#endif
+
+template <typename T>
 void ExpectVecEqual(
     const vec::Vectorized<T>& expected,
     const vec::Vectorized<T>& actual) {
