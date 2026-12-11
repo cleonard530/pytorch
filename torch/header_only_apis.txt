@@ -138,7 +138,7 @@ is_instantiation_of
 is_stateless_lambda
 is_type_condition
 
-# aten/src/ATen/cpu/vec/vec.h
+# torch/headeronly/cpu/vec/vec.h
 Vectorized
 clamp_min
 convert

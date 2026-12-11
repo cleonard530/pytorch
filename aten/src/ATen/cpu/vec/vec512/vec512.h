@@ -1,39 +1,18 @@
 #pragma once
 
-// DO NOT DEFINE STATIC DATA IN THIS HEADER!
-// See Note [Do not compile initializers with AVX]
+#include <ATen/native/Math.h>
+#include <c10/util/Exception.h>
 
-#include <ATen/cpu/vec/intrinsics.h>
-
-// clang-format off
-#include <ATen/cpu/vec/vec_base.h>
 #include <ATen/cpu/vec/vec512/vec512_float.h>
 #include <ATen/cpu/vec/vec512/vec512_bfloat16.h>
-#include <ATen/cpu/vec/vec512/vec512_float8.h>
-#include <ATen/cpu/vec/vec512/vec512_double.h>
-#include <ATen/cpu/vec/vec512/vec512_int.h>
+#include <torch/headeronly/cpu/vec/vec512/vec512.h>
+
 #include <ATen/cpu/vec/vec512/vec512_qint.h>
-#include <ATen/cpu/vec/vec512/vec512_complex_float.h>
-#include <ATen/cpu/vec/vec512/vec512_complex_double.h>
 #include <ATen/cpu/vec/vec512/vec512_convert.h>
 #include <ATen/cpu/vec/vec512/vec512_mask.h>
-// clang-format on
-
-#include <algorithm>
-#include <cstddef>
-#include <cstdint>
-#include <cstring>
-
-namespace at {
-namespace vec {
-
-// See Note [CPU_CAPABILITY namespace]
-inline namespace CPU_CAPABILITY {
 
 #if defined(CPU_CAPABILITY_AVX512)
-
-// ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ CAST (AVX512)
-// ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+namespace at::vec::inline CPU_CAPABILITY {
 
 template <>
 inline Vectorized<float> cast<float, double>(const Vectorized<double>& src) {
@@ -51,98 +30,15 @@ inline Vectorized<float> cast<float, int32_t>(const Vectorized<int32_t>& src) {
 }
 
 template <>
-inline Vectorized<double> cast<double, int64_t>(
-    const Vectorized<int64_t>& src) {
-  return _mm512_castsi512_pd(src);
-}
-
-// ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ GATHER ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-#ifndef _MSC_VER
-// MSVC is not working well on complex function overload.
-template <int64_t scale = 1>
-std::enable_if_t<
-    scale == 1 || scale == 2 || scale == 4 || scale == 8,
-    Vectorized<
-        double>> inline gather(const double* base_addr, const Vectorized<int64_t>& vindex) {
-  return _mm512_i64gather_pd(vindex, base_addr, scale);
-}
-
-template <int64_t scale = 1>
-std::enable_if_t<
-    scale == 1 || scale == 2 || scale == 4 || scale == 8,
-    Vectorized<
-        float>> inline gather(const float* base_addr, const Vectorized<int32_t>& vindex) {
-  return _mm512_i32gather_ps(vindex, base_addr, scale);
-}
-#endif
-// ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ MASK GATHER ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-#ifndef _MSC_VER
-// MSVC is not working well on complex function overload.
-template <int64_t scale = 1>
-std::
-    enable_if_t<scale == 1 || scale == 2 || scale == 4 || scale == 8, Vectorized<double>> inline mask_gather(
-        const Vectorized<double>& src,
-        const double* base_addr,
-        const Vectorized<int64_t>& vindex,
-        const Vectorized<double>& mask) {
-  auto mask_ = _mm512_movepi64_mask(_mm512_castpd_si512(mask.values));
-  return _mm512_mask_i64gather_pd(src, mask_, vindex, base_addr, scale);
-}
-
-template <int64_t scale = 1>
-std::
-    enable_if_t<scale == 1 || scale == 2 || scale == 4 || scale == 8, Vectorized<float>> inline mask_gather(
-        const Vectorized<float>& src,
-        const float* base_addr,
-        const Vectorized<int32_t>& vindex,
-        const Vectorized<float>& mask) {
-  auto mask_ = _mm512_movepi32_mask(_mm512_castps_si512(mask.values));
-  return _mm512_mask_i32gather_ps(src, mask_, vindex, base_addr, scale);
-}
-#endif
-// ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ CONVERT ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-template <>
-Vectorized<int64_t> inline convert_to_int_of_same_size<double>(
-    const Vectorized<double>& src) {
-  return _mm512_cvttpd_epi64(src);
-}
-
-template <>
 Vectorized<int32_t> inline convert_to_int_of_same_size<float>(
     const Vectorized<float>& src) {
   return _mm512_cvttps_epi32(src);
 }
 
 template <>
-Vectorized<double> inline convert_to_fp_of_same_size<double>(
-    const Vectorized<int64_t>& src) {
-  return _mm512_cvtepi64_pd(src);
-}
-
-template <>
 Vectorized<float> inline convert_to_fp_of_same_size<float>(
     const Vectorized<int32_t>& src) {
   return _mm512_cvtepi32_ps(src);
-}
-
-// ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ INTERLEAVE ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-template <>
-std::pair<Vectorized<double>, Vectorized<double>> inline interleave2<double>(
-    const Vectorized<double>& a,
-    const Vectorized<double>& b) {
-  // inputs:
-  //   a = {a0, a1, a3, a3, a4, a5, a6, a7}
-  //   b = {b0, b1, b2, b3, b4, b5, b6, b7}
-  // group cols crossing lanes:
-  //   return {a0, b0, a1, b1, a2, b2, a3, b3}
-  //          {a4, b4, a5, b5, a6, b6, a7, b7}
-  __m512i idx1 = _mm512_set_epi64(11, 3, 10, 2, 9, 1, 8, 0);
-  __m512i idx2 = _mm512_set_epi64(15, 7, 14, 6, 13, 5, 12, 4);
-  return std::make_pair(
-      _mm512_mask_permutex2var_pd(a, 0xff, idx1, b),
-      _mm512_mask_permutex2var_pd(a, 0xff, idx2, b));
 }
 
 template <>
@@ -165,28 +61,6 @@ std::pair<Vectorized<float>, Vectorized<float>> inline interleave2<float>(
   return std::make_pair(
       _mm512_mask_permutex2var_ps(a, 0xffff, idx1, b),
       _mm512_mask_permutex2var_ps(a, 0xffff, idx2, b));
-}
-
-// ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ DEINTERLEAVE ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-template <>
-std::pair<Vectorized<double>, Vectorized<double>> inline deinterleave2<double>(
-    const Vectorized<double>& a,
-    const Vectorized<double>& b) {
-  // inputs:
-  //   a = {a0, b0, a1, b1, a2, b2, a3, b3}
-  //   b = {a4, b4, a5, b5, a6, b6, a7, b7}
-  // output:
-  //   return {a0, a1, a2, a3, a4, a5, a6, a7}
-  //          {b0, b1, b2, b3, b4, b5, b6, b7}
-  // The members of indices have been written in binary format for better
-  // understandability
-  __m512i idx1 = _mm512_set_epi64(14, 12, 10, 8, 6, 4, 2, 0);
-  __m512i idx2 = _mm512_set_epi64(15, 13, 11, 9, 7, 5, 3, 1);
-
-  return std::make_pair(
-      _mm512_mask_permutex2var_pd(a, 0xff, idx1, b),
-      _mm512_mask_permutex2var_pd(a, 0xff, idx2, b));
 }
 
 template <>
@@ -212,8 +86,6 @@ std::pair<Vectorized<float>, Vectorized<float>> inline deinterleave2<float>(
       _mm512_mask_permutex2var_ps(a, 0xffff, idx2, b));
 }
 
-// ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ FLIP ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
 template <>
 inline Vectorized<float> flip(const Vectorized<float>& v) {
   const __m512i mask =
@@ -221,158 +93,28 @@ inline Vectorized<float> flip(const Vectorized<float>& v) {
   return _mm512_permutexvar_ps(mask, v);
 }
 
-template <>
-inline Vectorized<double> flip(const Vectorized<double>& v) {
-  const __m512i mask = _mm512_set_epi64(0, 1, 2, 3, 4, 5, 6, 7);
-  return _mm512_permutexvar_pd(mask, v);
+#ifndef _MSC_VER
+
+template <int64_t scale = 1>
+std::enable_if_t<
+    scale == 1 || scale == 2 || scale == 4 || scale == 8,
+    Vectorized<
+        float>> inline gather(const float* base_addr, const Vectorized<int32_t>& vindex) {
+  return _mm512_i32gather_ps(vindex, base_addr, scale);
 }
 
-template <>
-inline Vectorized<int64_t> flip(const Vectorized<int64_t>& v) {
-  const __m512i mask = _mm512_set_epi64(0, 1, 2, 3, 4, 5, 6, 7);
-  return _mm512_permutexvar_epi64(mask, v);
+template <int64_t scale = 1>
+std::
+    enable_if_t<scale == 1 || scale == 2 || scale == 4 || scale == 8, Vectorized<float>> inline mask_gather(
+        const Vectorized<float>& src,
+        const float* base_addr,
+        const Vectorized<int32_t>& vindex,
+        const Vectorized<float>& mask) {
+  auto mask_ = _mm512_movepi32_mask(_mm512_castps_si512(mask.values));
+  return _mm512_mask_i32gather_ps(src, mask_, vindex, base_addr, scale);
 }
 
-template <>
-inline Vectorized<int32_t> flip(const Vectorized<int32_t>& v) {
-  const __m512i mask =
-      _mm512_set_epi32(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
-  return _mm512_permutexvar_epi32(mask, v);
-}
+#endif
 
-template <>
-inline Vectorized<int16_t> flip(const Vectorized<int16_t>& v) {
-  const __m512i mask = _mm512_set_epi16(
-      0,
-      1,
-      2,
-      3,
-      4,
-      5,
-      6,
-      7,
-      8,
-      9,
-      10,
-      11,
-      12,
-      13,
-      14,
-      15,
-      16,
-      17,
-      18,
-      19,
-      20,
-      21,
-      22,
-      23,
-      24,
-      25,
-      26,
-      27,
-      28,
-      29,
-      30,
-      31);
-  return _mm512_permutexvar_epi16(mask, v);
-}
-
-inline __m512i flip8(const __m512i& v) {
-  const __m512i mask1 = _mm512_set_epi8(
-      0,
-      1,
-      2,
-      3,
-      4,
-      5,
-      6,
-      7,
-      8,
-      9,
-      10,
-      11,
-      12,
-      13,
-      14,
-      15,
-      0,
-      1,
-      2,
-      3,
-      4,
-      5,
-      6,
-      7,
-      8,
-      9,
-      10,
-      11,
-      12,
-      13,
-      14,
-      15,
-      0,
-      1,
-      2,
-      3,
-      4,
-      5,
-      6,
-      7,
-      8,
-      9,
-      10,
-      11,
-      12,
-      13,
-      14,
-      15,
-      0,
-      1,
-      2,
-      3,
-      4,
-      5,
-      6,
-      7,
-      8,
-      9,
-      10,
-      11,
-      12,
-      13,
-      14,
-      15);
-  const __m512i mask2 = _mm512_set_epi64(1, 0, 3, 2, 5, 4, 7, 6);
-  auto reversed_vec = _mm512_shuffle_epi8(v, mask1);
-  return _mm512_permutexvar_epi64(mask2, reversed_vec);
-}
-
-template <>
-inline Vectorized<int8_t> flip(const Vectorized<int8_t>& v) {
-  return flip8(v);
-}
-
-template <>
-inline Vectorized<uint8_t> flip(const Vectorized<uint8_t>& v) {
-  return flip8(v);
-}
-
-inline Vectorized<bool> operator&&(
-    const Vectorized<bool>& self,
-    const Vectorized<bool>& other) {
-  const __m512i* self_ = reinterpret_cast<const __m512i*>(self.as_bytes());
-  const __m512i* other_ = reinterpret_cast<const __m512i*>(other.as_bytes());
-  __m512i out = _mm512_and_si512(*self_, *other_);
-  Vectorized<bool> ret;
-  // We do not have a constructor that takes __m512i, so we need to memcpy
-  std::memcpy(ret, &out, ret.size() * sizeof(bool));
-  return ret;
-}
-
-#endif // defined(CPU_CAPABILITY_AVX512)
-
-} // namespace CPU_CAPABILITY
-} // namespace vec
-} // namespace at
+} // namespace at::vec::inline CPU_CAPABILITY
+#endif
