@@ -1,14 +1,23 @@
 #pragma once
 
-#include <ATen/cpu/vec/intrinsics.h>
-#include <c10/util/Exception.h>
+#include <torch/headeronly/cpu/vec/intrinsics.h>
+#include <torch/headeronly/macros/Macros.h>
+#include <torch/headeronly/util/Exception.h>
 
-namespace at::vec {
-// See Note [CPU_CAPABILITY namespace]
+#include <type_traits>
+
+HIDDEN_NAMESPACE_BEGIN(torch, headeronly, vec)
 inline namespace CPU_CAPABILITY {
+namespace detail {
+
+struct Vnni4Check {
+  static void check(bool condition, const char* message) {
+    STD_TORCH_CHECK(condition, message);
+  }
+};
 
 // Transpose a [4, 64] block to [64, 4] (with contiguous output, ld=4)
-template <typename scalar_t, typename = std::enable_if_t<sizeof(scalar_t) == 1>>
+template <typename Check, typename scalar_t, typename = std::enable_if_t<sizeof(scalar_t) == 1>>
 static inline void transpose_pad_4x64_block(
     const scalar_t* src,
     scalar_t* dst,
@@ -99,14 +108,14 @@ static inline void transpose_pad_4x64_block(
     _mm512_storeu_si512(reinterpret_cast<__m512i*>(dst + 64 * 3), r3);
   }
 #else
-  TORCH_CHECK(
+  Check::check(
       false,
-      "transpose_pad_4x64_block is only supported when AVX-512 is supported")
+      "transpose_pad_4x64_block is only supported when AVX-512 is supported");
 #endif
 }
 
 // Reorder [K, N] → [K/4, N, 4] (VNNI4-style layout for bit8)
-template <typename scalar_t, typename = std::enable_if_t<sizeof(scalar_t) == 1>>
+template <typename Check, typename scalar_t, typename = std::enable_if_t<sizeof(scalar_t) == 1>>
 static inline void pack_vnni4(
     const scalar_t* src,
     scalar_t* dst,
@@ -120,12 +129,12 @@ static inline void pack_vnni4(
   for (; bk < _K; bk += 4) {
     int64_t bn = 0;
     for (; bn < _N; bn += 64) {
-      transpose_pad_4x64_block(
+      transpose_pad_4x64_block<Check>(
           src + bk * ld_src + bn, dst + bk * N + bn * 4, ld_src);
     }
     int64_t nrem = N - bn;
     if (nrem > 0) {
-      transpose_pad_4x64_block(
+      transpose_pad_4x64_block<Check>(
           src + bk * ld_src + bn, dst + bk * N + bn * 4, ld_src, 4, nrem);
     }
   }
@@ -135,17 +144,17 @@ static inline void pack_vnni4(
     int krem = K - bk;
     int64_t bn = 0;
     for (; bn < _N; bn += 64) {
-      transpose_pad_4x64_block(
+      transpose_pad_4x64_block<Check>(
           src + bk * ld_src + bn, dst + bk * N + bn * 4, ld_src, krem);
     }
     int64_t nrem = N - bn;
     if (nrem > 0) {
-      transpose_pad_4x64_block(
+      transpose_pad_4x64_block<Check>(
           src + bk * ld_src + bn, dst + bk * N + bn * 4, ld_src, krem, nrem);
     }
   }
 #else
-  TORCH_CHECK(false, "pack_vnni4 is only supported when AVX-512 is supported")
+  Check::check(false, "pack_vnni4 is only supported when AVX-512 is supported");
 #endif
 }
 
@@ -161,7 +170,7 @@ static inline void pack_vnni4(
 // a5 a6 a7 a8 b5 b6 b7 b8 c5 c6 c7 c8 d5 d6 d7 d8
 // a9 a10 a11 a12 b9 b10 b11 b12 c9 c10 c11 c12 d9 d10 d11 d12
 // a13 a14 a15 a16 b13 b14 b15 b16 c13 c14 c15 c16 d13 d14 d15 d16
-template <typename scalar_t, typename = std::enable_if_t<sizeof(scalar_t) == 1>>
+template <typename Check, typename scalar_t, typename = std::enable_if_t<sizeof(scalar_t) == 1>>
 static inline void transpose_vnni4_pad_4x16_block(
     const scalar_t* src,
     scalar_t* dst,
@@ -206,15 +215,15 @@ static inline void transpose_vnni4_pad_4x16_block(
         reinterpret_cast<__m128i*>(dst + ld_dst * 3), mask, r3);
   }
 #else
-  TORCH_CHECK(
+  Check::check(
       false,
-      "transpose_vnni4_pad_4x16_block is only supported when AVX-512 is supported")
+      "transpose_vnni4_pad_4x16_block is only supported when AVX-512 is supported");
 #endif
 }
 
 // Do the transpose packing fusion with VNNI4
 // Reorder [K, N] → [N/4, K, 4] (VNNI4-style layout for bit8)
-template <typename scalar_t, typename = std::enable_if_t<sizeof(scalar_t) == 1>>
+template <typename Check, typename scalar_t, typename = std::enable_if_t<sizeof(scalar_t) == 1>>
 static inline void transpose_pack_vnni4(
     const scalar_t* src,
     scalar_t* dst,
@@ -222,14 +231,14 @@ static inline void transpose_pack_vnni4(
     int64_t K,
     int64_t N) {
 #if defined(CPU_CAPABILITY_AVX512)
-  TORCH_CHECK(
+  Check::check(
       N % 16 == 0, "N needs to be multiple of 16 for transpose_pack_vnni4");
   int64_t bk = 0;
   int64_t _K = K / 4 * 4;
   for (; bk < _K; bk += 4) {
     int64_t bn = 0;
     for (; bn < N; bn += 16) {
-      transpose_vnni4_pad_4x16_block(
+      transpose_vnni4_pad_4x16_block<Check>(
           src + bk * ld_src + bn, dst + bn * K + bk * 4, ld_src, K * 4);
     }
   }
@@ -239,15 +248,57 @@ static inline void transpose_pack_vnni4(
     int krem = K - bk;
     int64_t bn = 0;
     for (; bn < N; bn += 16) {
-      transpose_vnni4_pad_4x16_block(
+      transpose_vnni4_pad_4x16_block<Check>(
           src + bk * ld_src + bn, dst + bn * K + bk * 4, ld_src, K * 4, krem);
     }
   }
 #else
-  TORCH_CHECK(
-      false, "transpose_pack_vnni4 is only supported when AVX-512 is supported")
+  Check::check(
+      false, "transpose_pack_vnni4 is only supported when AVX-512 is supported");
 #endif
 }
 
+} // namespace detail
+
+template <typename scalar_t, typename = std::enable_if_t<sizeof(scalar_t) == 1>>
+static inline void transpose_pad_4x64_block(
+    const scalar_t* src,
+    scalar_t* dst,
+    int64_t ld_src,
+    int krem = 4,
+    int nrem = 64) {
+  torch::headeronly::vec::detail::transpose_pad_4x64_block<detail::Vnni4Check>(src, dst, ld_src, krem, nrem);
+}
+
+template <typename scalar_t, typename = std::enable_if_t<sizeof(scalar_t) == 1>>
+static inline void pack_vnni4(
+    const scalar_t* src,
+    scalar_t* dst,
+    int64_t ld_src,
+    int64_t K,
+    int64_t N) {
+  torch::headeronly::vec::detail::pack_vnni4<detail::Vnni4Check>(src, dst, ld_src, K, N);
+}
+
+template <typename scalar_t, typename = std::enable_if_t<sizeof(scalar_t) == 1>>
+static inline void transpose_vnni4_pad_4x16_block(
+    const scalar_t* src,
+    scalar_t* dst,
+    int64_t ld_src,
+    int64_t ld_dst,
+    int krem = 4) {
+  torch::headeronly::vec::detail::transpose_vnni4_pad_4x16_block<detail::Vnni4Check>(src, dst, ld_src, ld_dst, krem);
+}
+
+template <typename scalar_t, typename = std::enable_if_t<sizeof(scalar_t) == 1>>
+static inline void transpose_pack_vnni4(
+    const scalar_t* src,
+    scalar_t* dst,
+    int64_t ld_src,
+    int64_t K,
+    int64_t N) {
+  torch::headeronly::vec::detail::transpose_pack_vnni4<detail::Vnni4Check>(src, dst, ld_src, K, N);
+}
+
 } // namespace CPU_CAPABILITY
-} // namespace at::vec
+HIDDEN_NAMESPACE_END(torch, headeronly, vec)

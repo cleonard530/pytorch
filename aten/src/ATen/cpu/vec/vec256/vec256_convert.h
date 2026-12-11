@@ -1,9 +1,8 @@
 #pragma once
 
-#include <ATen/cpu/vec/functional.h>
-#include <ATen/cpu/vec/intrinsics.h>
-#include <ATen/cpu/vec/vec_base.h>
-#include <ATen/cpu/vec/vec_convert.h>
+#include <torch/headeronly/cpu/vec/intrinsics.h>
+#include <torch/headeronly/cpu/vec/vec_base.h>
+#include <torch/headeronly/cpu/vec/vec_convert.h>
 
 namespace at::vec {
 inline namespace CPU_CAPABILITY {
@@ -11,9 +10,9 @@ inline namespace CPU_CAPABILITY {
 #if defined(CPU_CAPABILITY_AVX2) && !defined(_MSC_VER)
 
 template <>
-struct VecConvert<float, 1, BFloat16, 1> {
+struct VecConvert<float, 1, torch::headeronly::BFloat16, 1> {
   static inline VectorizedN<float, 1> apply(
-      const VectorizedN<BFloat16, 1>& src) {
+      const VectorizedN<torch::headeronly::BFloat16, 1>& src) {
     VectorizedN<float, 1> result;
     __m256 value;
     cvtbf16_fp32(_mm256_castsi256_si128(src[0]), value);
@@ -23,8 +22,8 @@ struct VecConvert<float, 1, BFloat16, 1> {
 };
 
 template <>
-struct VecConvert<float, 1, Half, 1> {
-  static inline VectorizedN<float, 1> apply(const VectorizedN<Half, 1>& src) {
+struct VecConvert<float, 1, torch::headeronly::Half, 1> {
+  static inline VectorizedN<float, 1> apply(const VectorizedN<torch::headeronly::Half, 1>& src) {
     VectorizedN<float, 1> result;
     __m256 value;
     cvtfp16_fp32(_mm256_castsi256_si128(src[0]), value);
@@ -34,29 +33,29 @@ struct VecConvert<float, 1, Half, 1> {
 };
 
 template <>
-struct VecConvert<BFloat16, 1, float, 1> {
-  static inline VectorizedN<BFloat16, 1> apply(
+struct VecConvert<torch::headeronly::BFloat16, 1, float, 1> {
+  static inline VectorizedN<torch::headeronly::BFloat16, 1> apply(
       const VectorizedN<float, 1>& src) {
-    VectorizedN<BFloat16, 1> result;
+    VectorizedN<torch::headeronly::BFloat16, 1> result;
     result[0] = _mm256_castsi128_si256(cvtfp32_bf16(src[0]));
     return result;
   }
 };
 
 template <>
-struct VecConvert<BFloat16, 1, float, 2> {
-  static inline VectorizedN<BFloat16, 1> apply(
+struct VecConvert<torch::headeronly::BFloat16, 1, float, 2> {
+  static inline VectorizedN<torch::headeronly::BFloat16, 1> apply(
       const VectorizedN<float, 2>& src) {
-    VectorizedN<BFloat16, 1> result;
+    VectorizedN<torch::headeronly::BFloat16, 1> result;
     result[0] = convert_float_bfloat16(src[0], src[1]);
     return result;
   }
 };
 
 template <>
-struct VecConvert<float, 2, BFloat16, 1> {
+struct VecConvert<float, 2, torch::headeronly::BFloat16, 1> {
   static inline VectorizedN<float, 2> apply(
-      const VectorizedN<BFloat16, 1>& src) {
+      const VectorizedN<torch::headeronly::BFloat16, 1>& src) {
     VectorizedN<float, 2> result;
     std::tie(result[0], result[1]) = convert_bfloat16_float(src[0]);
     return result;
@@ -64,26 +63,26 @@ struct VecConvert<float, 2, BFloat16, 1> {
 };
 
 template <>
-struct VecConvert<Half, 1, float, 1> {
-  static inline VectorizedN<Half, 1> apply(const VectorizedN<float, 1>& src) {
-    VectorizedN<Half, 1> result;
+struct VecConvert<torch::headeronly::Half, 1, float, 1> {
+  static inline VectorizedN<torch::headeronly::Half, 1> apply(const VectorizedN<float, 1>& src) {
+    VectorizedN<torch::headeronly::Half, 1> result;
     result[0] = _mm256_castsi128_si256(cvtfp32_fp16(src[0]));
     return result;
   }
 };
 
 template <>
-struct VecConvert<Half, 1, float, 2> {
-  static inline VectorizedN<Half, 1> apply(const VectorizedN<float, 2>& src) {
-    VectorizedN<Half, 1> result;
+struct VecConvert<torch::headeronly::Half, 1, float, 2> {
+  static inline VectorizedN<torch::headeronly::Half, 1> apply(const VectorizedN<float, 2>& src) {
+    VectorizedN<torch::headeronly::Half, 1> result;
     result[0] = convert_float_half(src[0], src[1]);
     return result;
   }
 };
 
 template <>
-struct VecConvert<float, 2, Half, 1> {
-  static inline VectorizedN<float, 2> apply(const VectorizedN<Half, 1>& src) {
+struct VecConvert<float, 2, torch::headeronly::Half, 1> {
+  static inline VectorizedN<float, 2> apply(const VectorizedN<torch::headeronly::Half, 1>& src) {
     VectorizedN<float, 2> result;
     std::tie(result[0], result[1]) = convert_half_float(src[0]);
     return result;
@@ -98,9 +97,9 @@ template <>
 struct VecConvert<float, 1, int64_t, 2> {
   static inline VectorizedN<float, 1> apply(
       const VectorizedN<int64_t, 2>& src) {
-    auto low_double = at::vec::convert_to_fp_of_same_size<double>(src[0]);
+    auto low_double = convert_to_fp_of_same_size<double>(src[0]);
     auto low = _mm256_cvtpd_ps(low_double);
-    auto high_double = at::vec::convert_to_fp_of_same_size<double>(src[1]);
+    auto high_double = convert_to_fp_of_same_size<double>(src[1]);
     auto high = _mm256_cvtpd_ps(high_double);
     return Vectorized<float>(
         _mm256_insertf128_ps(_mm256_castps128_ps256(low), high, 1));
@@ -115,7 +114,7 @@ struct VecConvert<int64_t, 2, float, 1> {
     // Check: https://stackoverflow.com/questions/41144668
     float buffer[8];
     src.store(buffer);
-    at::vec::VectorizedN<int64_t, 2> result;
+    VectorizedN<int64_t, 2> result;
     result[0] = Vectorized<int64_t>(
         static_cast<int64_t>(buffer[0]),
         static_cast<int64_t>(buffer[1]),
@@ -146,7 +145,7 @@ template <>
 struct VecConvert<int64_t, 2, int32_t, 1> {
   static inline VectorizedN<int64_t, 2> apply(
       const VectorizedN<int32_t, 1>& src) {
-    at::vec::VectorizedN<int64_t, 2> result;
+    VectorizedN<int64_t, 2> result;
     result[0] = _mm256_cvtepi32_epi64(_mm256_castsi256_si128(src[0]));
     result[1] = _mm256_cvtepi32_epi64(_mm256_extracti128_si256(src[0], 1));
     return result;
@@ -220,14 +219,14 @@ struct VecConvert<
     2,
     typename std::enable_if_t<is_8bit_integer_v<dst_t>, void>> {
   static inline VectorizedN<dst_t, 1> apply(const VectorizedN<float, 2>& src) {
-    at::vec::Vectorized<dst_t> vec1 = convert_float_to_int8<dst_t>(src[0]);
-    at::vec::Vectorized<dst_t> vec2 = convert_float_to_int8<dst_t>(src[1]);
+    Vectorized<dst_t> vec1 = convert_float_to_int8<dst_t>(src[0]);
+    Vectorized<dst_t> vec2 = convert_float_to_int8<dst_t>(src[1]);
     __m128 lane2 = _mm256_castps256_ps128(_mm256_castsi256_ps(vec2));
     __m256 combined = _mm256_insertf128_ps(_mm256_castsi256_ps(vec1), lane2, 1);
     // Shuffle [191:128] bit from combined in to [127:64] bit of result
     __m256i result =
         _mm256_permute4x64_epi64(_mm256_castps_si256(combined), 0b11011000);
-    return at::vec::Vectorized<dst_t>(result);
+    return Vectorized<dst_t>(result);
   }
 };
 
@@ -341,9 +340,9 @@ struct VecConvert<uint8_t, 1, float, src_n> {
 #if defined(__ARM_FEATURE_BF16)
 
 template <>
-struct VecConvert<float, 1, BFloat16, 1> {
+struct VecConvert<float, 1, torch::headeronly::BFloat16, 1> {
   static inline VectorizedN<float, 1> apply(
-      const VectorizedN<BFloat16, 1>& src) {
+      const VectorizedN<torch::headeronly::BFloat16, 1>& src) {
     VectorizedN<float, 1> res;
     // Load 16-bit unsigned integers from src into an SVE vector
     svuint16_t u16x4 =
@@ -359,9 +358,9 @@ struct VecConvert<float, 1, BFloat16, 1> {
 };
 
 template <>
-struct VecConvert<float, 2, BFloat16, 1> {
+struct VecConvert<float, 2, torch::headeronly::BFloat16, 1> {
   static inline VectorizedN<float, 2> apply(
-      const VectorizedN<BFloat16, 1>& src) {
+      const VectorizedN<torch::headeronly::BFloat16, 1>& src) {
     VectorizedN<float, 2> res;
     std::tie(res[0], res[1]) = convert_bfloat16_float(src[0]);
     return res;
@@ -369,10 +368,10 @@ struct VecConvert<float, 2, BFloat16, 1> {
 };
 
 template <>
-struct VecConvert<BFloat16, 1, float, 2> {
-  static inline VectorizedN<BFloat16, 1> apply(
+struct VecConvert<torch::headeronly::BFloat16, 1, float, 2> {
+  static inline VectorizedN<torch::headeronly::BFloat16, 1> apply(
       const VectorizedN<float, 2>& src) {
-    VectorizedN<BFloat16, 1> res;
+    VectorizedN<torch::headeronly::BFloat16, 1> res;
     res[0] = convert_float_bfloat16(src[0], src[1]);
     return res;
   }

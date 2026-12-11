@@ -3,8 +3,8 @@
 // DO NOT DEFINE STATIC DATA IN THIS HEADER!
 // See Note [Do not compile initializers with AVX]
 
-#include <ATen/cpu/vec/vec.h>
-#include <c10/util/irange.h>
+#include <torch/headeronly/cpu/vec/vec.h>
+#include <torch/headeronly/util/irange.h>
 
 namespace at {
 namespace detail {
@@ -15,7 +15,8 @@ template <typename T>
 struct should_prefer_converting_through_float
     : std::bool_constant<
           is_reduced_floating_point_v<T> &&
-          vec::is_vec_specialized_for_v<float> &&
+          vec::is_vec_specialized_for_v<
+              std::conditional_t<is_reduced_floating_point_v<T>, float, T>> &&
           !vec::is_vec_specialized_for_v<T>> {};
 
 template <typename T>
@@ -33,7 +34,7 @@ inline scalar_t vec_reduce_all(
   using Vec = vec::Vectorized<scalar_t>;
   scalar_t acc_arr[Vec::size()];
   acc_vec.store(acc_arr);
-  for (const auto i : c10::irange(1, size)) {
+  for (const auto i : torch::headeronly::irange(1, size)) {
     std::array<scalar_t, Vec::size()> acc_arr_next = {0};
     acc_arr_next[0] = acc_arr[i];
     Vec acc_vec_next = Vec::loadu(acc_arr_next.data());
@@ -74,30 +75,6 @@ struct VecReduceAllSIMD<float, Op> {
   }
 };
 #endif // defined(CPU_CAPABILITY_AVX2)
-#if defined(CPU_CAPABILITY_AVX512)
-template <typename Op>
-struct VecReduceAllSIMD<float, Op> {
-  static inline float apply(
-      const Op& vec_fun,
-      const Vectorized<float>& acc_vec) {
-    using Vec = Vectorized<float>;
-    Vec v = acc_vec;
-    // 256-bit shuffle
-    Vec v1 = _mm512_shuffle_f32x4(v, v, 0x4E);
-    v = vec_fun(v, v1);
-    // 128-bit shuffle
-    v1 = _mm512_shuffle_f32x4(v, v, 0xB1);
-    v = vec_fun(v, v1);
-    // 64-bit shuffle
-    v1 = _mm512_shuffle_ps(v, v, 0x4E);
-    v = vec_fun(v, v1);
-    // 32-bit shuffle
-    v1 = _mm512_shuffle_ps(v, v, 0xB1);
-    v = vec_fun(v, v1);
-    return _mm512_cvtss_f32(v);
-  }
-};
-#endif // defined(CPU_CAPABILITY_AVX512)
 #endif // defined(__GNUC__) && (__GNUC__ > 5) && !defined(_MSC_VER)
 
 #if defined(__aarch64__) && !defined(C10_MOBILE) && !defined(__CUDACC__) && \

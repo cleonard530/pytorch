@@ -1,64 +1,68 @@
 #pragma once
 
 #if defined(CPU_CAPABILITY_AVX512)
-#include <ATen/cpu/vec/vec512/vec512.h>
+#include <torch/headeronly/cpu/vec/vec512/vec512.h>
 #else
-#include <ATen/cpu/vec/vec128/vec128.h>
-#include <ATen/cpu/vec/vec256/vec256.h>
+#include <torch/headeronly/cpu/vec/vec128/vec128.h>
+#include <torch/headeronly/cpu/vec/vec256/vec256.h>
 #endif
 
-#if (                                                                 \
-    defined(CPU_CAPABILITY_AVX512) || defined(CPU_CAPABILITY_AVX2) || \
-    defined(__aarch64__)) &&                                          \
-    defined(AT_VEC_CUSTOM_MATH) && defined(FBCODE_CAFFE2)
-#include <ATen/cpu/vec/fb/mathlib.h>
-#endif
+#include <torch/headeronly/cpu/vec/vec_impl.h>
 
-namespace at::vec {
-// See Note [CPU_CAPABILITY namespace]
+HIDDEN_NAMESPACE_BEGIN(torch, headeronly, vec)
 inline namespace CPU_CAPABILITY {
 
-inline Vectorized<bool> convert_to_bool(Vectorized<int8_t> x) {
-  __at_align__ bool buffer[x.size()];
-  x.ne(Vectorized<int8_t>(0)).store(buffer);
+namespace detail {
 
-  Vectorized<bool> ret;
-  static_assert(x.size() == ret.size());
-  std::memcpy(ret, buffer, ret.size() * sizeof(bool));
-  return ret;
+template <typename T>
+using SelectedVector =
+#if defined(__s390x__)
+    at::vec::Vectorized<T>;
+#else
+    at::vec::Vectorized<T, at::vec::use_headeronly_vector_mode<T>>;
+#endif
+
+// Custom math can supply vector method definitions from outside header-only.
+template <typename T>
+concept VectorScalar =
+#if defined(AT_VEC_CUSTOM_MATH)
+    false;
+#else
+    requires { requires SelectedVector<T>::headeronly_vector_tag::value; };
+#endif
+
+} // namespace detail
+
+// ATen supplies additional specializations that are outside this API.
+template <detail::VectorScalar T>
+using Vectorized = detail::SelectedVector<T>;
+
+template <detail::VectorScalar T, int N>
+  requires(!at::vec::use_headeronly_vector_mode<T>)
+using VectorizedN = at::vec::VectorizedN<T, N>;
+
+template <detail::VectorScalar T>
+inline Vectorized<T> maximum(const Vectorized<T>& a, const Vectorized<T>& b) {
+  return at::vec::maximum(a, b);
 }
 
-template <>
-inline Vectorized<bool> Vectorized<bool>::loadu(const void* ptr) {
-  // See NOTE [Loading boolean values]
-  return convert_to_bool(Vectorized<int8_t>::loadu(ptr));
+template <detail::VectorScalar T>
+inline Vectorized<T> minimum(const Vectorized<T>& a, const Vectorized<T>& b) {
+  return at::vec::minimum(a, b);
 }
 
-template <>
-inline Vectorized<bool> Vectorized<bool>::loadu(
-    const void* ptr,
-    int64_t count) {
-  // See NOTE [Loading boolean values]
-  return convert_to_bool(Vectorized<int8_t>::loadu(ptr, count));
+template <detail::VectorScalar T>
+  requires(!at::vec::use_headeronly_vector_mode<T>)
+inline Vectorized<T> clamp_min(const Vectorized<T>& a, const Vectorized<T>& b) {
+  return at::vec::clamp_min(a, b);
 }
 
-template <typename VT>
-struct VecHoldType {
-  using hold_type = typename VT::value_type;
-};
-
-template <>
-struct VecHoldType<Vectorized<BFloat16>> {
-  using hold_type = BFloat16;
-};
-
-template <>
-struct VecHoldType<Vectorized<Half>> {
-  using hold_type = Half;
-};
-
-template <typename VT>
-using vechold_type = typename VecHoldType<VT>::hold_type;
+template <detail::VectorScalar To, detail::VectorScalar From>
+  requires(!at::vec::use_headeronly_vector_mode<To> &&
+           !at::vec::use_headeronly_vector_mode<From>)
+inline Vectorized<To> convert(const Vectorized<From>& src) {
+  return at::vec::convert<To>(src);
+}
 
 } // namespace CPU_CAPABILITY
-} // namespace at::vec
+HIDDEN_NAMESPACE_END(torch, headeronly, vec)

@@ -3,7 +3,7 @@
 // DO NOT DEFINE STATIC DATA IN THIS HEADER!
 // See Note [Do not compile initializers with AVX]
 
-#include <ATen/cpu/vec/vec.h>
+#include <torch/headeronly/cpu/vec/functional_base.h>
 
 namespace at::vec {
 // BFloat16 specification
@@ -12,11 +12,11 @@ struct VecScalarType {
   using type = scalar_t;
 };
 template <>
-struct VecScalarType<BFloat16> {
+struct VecScalarType<torch::headeronly::BFloat16> {
   using type = float;
 };
 template <>
-struct VecScalarType<Half> {
+struct VecScalarType<torch::headeronly::Half> {
   using type = float;
 };
 
@@ -25,32 +25,6 @@ template <typename scalar_t>
 using vec_scalar_t = typename VecScalarType<scalar_t>::type;
 
 // Vector conversion between float and bfloat16/half
-template <>
-inline std::tuple<Vectorized<float>, Vectorized<float>> convert_to_float<
-    BFloat16>(const Vectorized<BFloat16>& a) {
-  return convert_bfloat16_float(a);
-}
-
-template <>
-inline std::tuple<Vectorized<float>, Vectorized<float>> convert_to_float<Half>(
-    const Vectorized<Half>& a) {
-  return convert_half_float(a);
-}
-
-template <>
-inline Vectorized<BFloat16> convert_from_float<BFloat16>(
-    const Vectorized<float>& a,
-    const Vectorized<float>& b) {
-  return convert_float_bfloat16(a, b);
-}
-
-template <>
-inline Vectorized<Half> convert_from_float<Half>(
-    const Vectorized<float>& a,
-    const Vectorized<float>& b) {
-  return convert_float_half(a, b);
-}
-
 template <
     typename scalar_t,
     typename std::enable_if_t<is_reduced_floating_point_v<scalar_t>, int> = 0>
@@ -59,38 +33,41 @@ inline void load_to_float(
     Vectorized<float>& out1,
     Vectorized<float>& out2);
 
+template <
+    typename scalar_t,
+    typename std::enable_if_t<is_reduced_floating_point_v<scalar_t>, int> = 0>
+inline void load_to_float(const scalar_t* data, Vectorized<float>& out);
+
+#if !defined(CPU_CAPABILITY_AVX512)
 template <>
-inline void load_to_float<BFloat16>(
-    const BFloat16* data,
+inline void load_to_float<torch::headeronly::BFloat16>(
+    const torch::headeronly::BFloat16* data,
     Vectorized<float>& out1,
     Vectorized<float>& out2) {
   load_fp32_from_bf16(data, out1, out2);
 }
 
 template <>
-inline void load_to_float<Half>(
-    const Half* data,
+inline void load_to_float<torch::headeronly::Half>(
+    const torch::headeronly::Half* data,
     Vectorized<float>& out1,
     Vectorized<float>& out2) {
   load_fp32_from_fp16(data, out1, out2);
 }
 
-template <
-    typename scalar_t,
-    typename std::enable_if_t<is_reduced_floating_point_v<scalar_t>, int> = 0>
-inline void load_to_float(const scalar_t* data, Vectorized<float>& out);
-
 template <>
-inline void load_to_float<BFloat16>(
-    const BFloat16* data,
+inline void load_to_float<torch::headeronly::BFloat16>(
+    const torch::headeronly::BFloat16* data,
     Vectorized<float>& out) {
   load_fp32_from_bf16(data, out);
 }
 
 template <>
-inline void load_to_float<Half>(const Half* data, Vectorized<float>& out) {
+inline void load_to_float<torch::headeronly::Half>(const torch::headeronly::Half* data, Vectorized<float>& out) {
   load_fp32_from_fp16(data, out);
 }
+
+#endif
 
 // Note that we already have specialized member of Vectorized<scalar_t> for
 // BFloat16 so the following functions would run smoothly:
@@ -121,7 +98,7 @@ template <
     typename std::enable_if_t<is_reduced_floating_point_v<scalar_t>, int> = 0>
 inline float reduce_all(const Op& vec_fun, const scalar_t* data, int64_t size) {
   using bVec = vec::Vectorized<scalar_t>;
-  using fVec = vec::Vectorized<float>;
+  using fVec = vec::Vectorized<vec_scalar_t<scalar_t>>;
   if (size < bVec::size()) {
     bVec data_bvec = bVec::loadu(data, size);
     auto [data_fvec0, data_fvec1] = convert_to_float<scalar_t>(data_bvec);
@@ -169,7 +146,7 @@ inline std::pair<float, float> reduce2_all(
     const scalar_t* data,
     int64_t size) {
   using bVec = vec::Vectorized<scalar_t>;
-  using fVec = vec::Vectorized<float>;
+  using fVec = vec::Vectorized<vec_scalar_t<scalar_t>>;
   if (size < bVec::size()) {
     bVec data_bvec = bVec::loadu(data, size);
     auto [data_fvec0, data_fvec1] = convert_to_float<scalar_t>(data_bvec);
@@ -238,7 +215,7 @@ inline float map_reduce_all(
     const scalar_t* data,
     int64_t size) {
   using bVec = vec::Vectorized<scalar_t>;
-  using fVec = vec::Vectorized<float>;
+  using fVec = vec::Vectorized<vec_scalar_t<scalar_t>>;
   if (size < bVec::size()) {
     bVec data_bvec = bVec::loadu(data, size);
     auto [data_fvec0, data_fvec1] = convert_to_float<scalar_t>(data_bvec);
@@ -297,7 +274,7 @@ inline float map2_reduce_all(
     const scalar_t* data2,
     int64_t size) {
   using bVec = vec::Vectorized<scalar_t>;
-  using fVec = vec::Vectorized<float>;
+  using fVec = vec::Vectorized<vec_scalar_t<scalar_t>>;
   if (size < bVec::size()) {
     bVec data_bvec = bVec::loadu(data, size);
     auto [data_fvec0, data_fvec1] = convert_to_float<scalar_t>(data_bvec);
@@ -365,7 +342,7 @@ inline float map3_reduce_all(
     const scalar_t* data3,
     int64_t size) {
   using bVec = vec::Vectorized<scalar_t>;
-  using fVec = vec::Vectorized<float>;
+  using fVec = vec::Vectorized<vec_scalar_t<scalar_t>>;
   if (size < bVec::size()) {
     bVec data_bvec = bVec::loadu(data, size);
     auto [data_fvec0, data_fvec1] = convert_to_float<scalar_t>(data_bvec);
@@ -441,7 +418,7 @@ inline void map(
     const scalar_t* input_data,
     int64_t size) {
   using bVec = vec::Vectorized<scalar_t>;
-  using fVec = vec::Vectorized<float>;
+  using fVec = vec::Vectorized<vec_scalar_t<scalar_t>>;
   int64_t d = 0;
   for (; d < size - (size % bVec::size()); d += bVec::size()) {
     bVec data_bvec = bVec::loadu(input_data + d);
@@ -471,7 +448,7 @@ inline void map(
     const float* input_data,
     int64_t size) {
   using bVec = vec::Vectorized<scalar_t>;
-  using fVec = vec::Vectorized<float>;
+  using fVec = vec::Vectorized<vec_scalar_t<scalar_t>>;
   int64_t d = 0;
   for (; d < size - (size % bVec::size()); d += bVec::size()) {
     fVec data_fvec0 = fVec::loadu(input_data + d);
@@ -516,7 +493,7 @@ inline void map2(
     const scalar_t* input_data2,
     int64_t size) {
   using bVec = vec::Vectorized<scalar_t>;
-  using fVec = vec::Vectorized<float>;
+  using fVec = vec::Vectorized<vec_scalar_t<scalar_t>>;
   int64_t d = 0;
   for (; d < size - (size % bVec::size()); d += bVec::size()) {
     bVec data_bvec = bVec::loadu(input_data + d);
@@ -559,7 +536,7 @@ inline void map3(
     const scalar_t* input_data3,
     int64_t size) {
   using bVec = vec::Vectorized<scalar_t>;
-  using fVec = vec::Vectorized<float>;
+  using fVec = vec::Vectorized<vec_scalar_t<scalar_t>>;
   int64_t d = 0;
   for (; d < size - (size % bVec::size()); d += bVec::size()) {
     bVec data1_bvec = bVec::loadu(input_data1 + d);
@@ -608,7 +585,7 @@ inline void map4(
     const scalar_t* input_data4,
     int64_t size) {
   using bVec = vec::Vectorized<scalar_t>;
-  using fVec = vec::Vectorized<float>;
+  using fVec = vec::Vectorized<vec_scalar_t<scalar_t>>;
   int64_t d = 0;
   for (; d < size - (size % bVec::size()); d += bVec::size()) {
     bVec data1_bvec = bVec::loadu(input_data1 + d);
