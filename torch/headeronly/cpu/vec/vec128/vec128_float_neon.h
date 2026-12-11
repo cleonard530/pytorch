@@ -446,10 +446,10 @@ class Vectorized<float> {
     if (svptest_any(svptrue_b32(), is_special_case)) {
       return exp();
     }
-    return sve_to_neon(::at::vec::exp_u20_fast_path(sve_values));
+    return sve_to_neon(torch::headeronly::vec::exp_u20_fast_path(sve_values));
   }
   Vectorized<float> fexp_u20() const {
-    return sve_to_neon(::at::vec::fexp_u20(neon_to_sve(values)));
+    return sve_to_neon(torch::headeronly::vec::fexp_u20(neon_to_sve(values)));
   }
 #else
   Vectorized<float> exp_u20() const {

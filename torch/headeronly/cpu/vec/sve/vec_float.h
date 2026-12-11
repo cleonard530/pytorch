@@ -11,15 +11,7 @@
 #define USE_SLEEF(sleef_code, non_sleef_code) non_sleef_code
 #endif
 
-namespace at::vec {
-// Note [CPU_CAPABILITY namespace]
-// ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-// This header, and all of its subheaders, will be compiled with
-// different architecture flags for each supported set of vector
-// intrinsics. So we need to make sure they aren't inadvertently
-// linked together. We do this by declaring objects in an `inline
-// namespace` which changes the name mangling, but can still be
-// accessed as `at::vec`.
+HIDDEN_NAMESPACE_BEGIN(torch, headeronly, vec)
 inline namespace CPU_CAPABILITY {
 
 #if defined(CPU_CAPABILITY_SVE128) || defined(CPU_CAPABILITY_SVE256)
@@ -104,6 +96,25 @@ static inline svfloat32_t fexp_u20(svfloat32_t values) {
       y);
   return y;
 }
+#endif
+
+} // namespace CPU_CAPABILITY
+HIDDEN_NAMESPACE_END(torch, headeronly, vec)
+
+namespace at::vec {
+// Note [CPU_CAPABILITY namespace]
+// ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+// This header, and all of its subheaders, will be compiled with
+// different architecture flags for each supported set of vector
+// intrinsics. So we need to make sure they aren't inadvertently
+// linked together. We do this by declaring objects in an `inline
+// namespace` which changes the name mangling, but can still be
+// accessed as `at::vec`.
+inline namespace CPU_CAPABILITY {
+
+#if defined(CPU_CAPABILITY_SVE128) || defined(CPU_CAPABILITY_SVE256)
+using torch::headeronly::vec::exp_u20_fast_path;
+using torch::headeronly::vec::fexp_u20;
 #endif
 
 #if defined(CPU_CAPABILITY_SVE256)
@@ -389,10 +400,10 @@ class Vectorized<float> {
     if (svptest_any(svptrue_b32(), is_special_case)) {
       return exp();
     }
-    return ::at::vec::exp_u20_fast_path(values);
+    return torch::headeronly::vec::exp_u20_fast_path(values);
   }
   Vectorized<float> fexp_u20() const {
-    return ::at::vec::fexp_u20(values);
+    return torch::headeronly::vec::fexp_u20(values);
   }
 #ifdef AT_VEC_CUSTOM_MATH
   Vectorized<float> fmod(const Vectorized<float>& q) const;
@@ -823,7 +834,7 @@ template <>
 inline void convert(const float* src, torch::headeronly::Half* dst, int64_t n) {
   const int64_t fraction = n % Vectorized<float>::size();
   // Access the values as their uint16_t member: GCC assumes that float16_t
-  // accesses cannot alias at::Half (strict aliasing).
+  // accesses cannot alias torch::headeronly::Half (strict aliasing).
   auto dst_u16 = reinterpret_cast<uint16_t*>(dst);
   svbool_t pg_16 = svwhilelt_b16(0ull, Vectorized<float>::size());
   svbool_t pg_32 = svwhilelt_b32(0ull, Vectorized<float>::size());

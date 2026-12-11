@@ -22,7 +22,7 @@ struct VecMaskLoad<
   static inline VectorizedN<T, dst_n> apply(
       const T* ptr,
       const VecMask<mask_t, mask_n>& vec_mask) {
-    ::at::vec::Vectorized<T> zero_vec(0);
+    Vectorized<T> zero_vec(0);
     auto all_ones = _mm512_set1_epi32(0xFFFFFFFF);
     VectorizedN<mask_t, 2> tmp_vec;
     VectorizedN<T, dst_n> result;
@@ -56,7 +56,7 @@ struct VecMaskLoad<
   static inline VectorizedN<T, dst_n> apply(
       const T* ptr,
       const VecMask<mask_t, dst_n>& vec_mask) {
-    ::at::vec::Vectorized<T> zero_vec(0);
+    Vectorized<T> zero_vec(0);
     auto all_ones = _mm512_set1_epi32(0xFFFFFFFF);
     VectorizedN<T, dst_n> result;
 #ifndef _MSC_VER
@@ -177,10 +177,10 @@ struct VecMaskLoad<
       const data_t* ptr,
       const VecMask<mask_t, 1>& vec_mask) {
     auto all_ones = _mm512_set1_epi32(0xFFFFFFFF);
-    ::at::vec::Vectorized<data_t> zero_vec(0);
+    Vectorized<data_t> zero_vec(0);
     auto int_mask = vec_mask.template cast<int, 1>()[0];
     auto mmask = _mm512_cmp_epi32_mask(int_mask, all_ones, _MM_CMPINT_EQ);
-    ::at::vec::VectorizedN<data_t, 2> result;
+    VectorizedN<data_t, 2> result;
     if constexpr (std::is_same_v<data_t, double>) {
       result[0] = _mm512_mask_loadu_pd(zero_vec, (__mmask8)mmask, ptr);
       result[1] =

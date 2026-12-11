@@ -22,7 +22,7 @@ struct VecConvert {
     src.store(src_buf);
     __at_align__ dst_t dst_buf[VectorizedN<dst_t, dst_n>::size()];
     // Keep the `i < count` exit test. With an equality exit test, including
-    // `for (const auto i : c10::irange(count))`, clang 21 crashes building for
+    // `for (const auto i : torch::headeronly::irange(count))`, clang 21 crashes building for
     // aarch64 ("Don't know how to widen the operands for INSERT_SUBVECTOR"),
     // first seen in the BFloat16/double instantiation of cpu_flash_attention.
     for (int i = 0; i < count; i++) {
