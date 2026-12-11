@@ -7,7 +7,6 @@
 #include <torch/headeronly/cpu/vec/vec_base.h>
 #include <torch/headeronly/util/complex.h>
 #include <torch/headeronly/util/irange.h>
-#include <torch/headeronly/util/Exception.h>
 #if defined(CPU_CAPABILITY_AVX2)
 #define SLEEF_STATIC_LIBS
 #include <sleef.h>
@@ -417,21 +416,13 @@ class Vectorized<torch::headeronly::complex<float>> {
     return _mm256_cmp_ps(values, other.values, _CMP_NEQ_UQ);
   }
   Vectorized<torch::headeronly::complex<float>> operator<(
-      const Vectorized<torch::headeronly::complex<float>>& /*other*/) const {
-    STD_TORCH_CHECK(false, "not supported for complex numbers");
-  }
+      const Vectorized<torch::headeronly::complex<float>>&) const = delete;
   Vectorized<torch::headeronly::complex<float>> operator<=(
-      const Vectorized<torch::headeronly::complex<float>>& /*other*/) const {
-    STD_TORCH_CHECK(false, "not supported for complex numbers");
-  }
+      const Vectorized<torch::headeronly::complex<float>>&) const = delete;
   Vectorized<torch::headeronly::complex<float>> operator>(
-      const Vectorized<torch::headeronly::complex<float>>& /*other*/) const {
-    STD_TORCH_CHECK(false, "not supported for complex numbers");
-  }
+      const Vectorized<torch::headeronly::complex<float>>&) const = delete;
   Vectorized<torch::headeronly::complex<float>> operator>=(
-      const Vectorized<torch::headeronly::complex<float>>& /*other*/) const {
-    STD_TORCH_CHECK(false, "not supported for complex numbers");
-  }
+      const Vectorized<torch::headeronly::complex<float>>&) const = delete;
 
   Vectorized<torch::headeronly::complex<float>> eq(
       const Vectorized<torch::headeronly::complex<float>>& other) const;
