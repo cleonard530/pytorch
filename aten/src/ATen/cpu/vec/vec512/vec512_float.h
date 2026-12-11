@@ -3,11 +3,12 @@
 // DO NOT DEFINE STATIC DATA IN THIS HEADER!
 // See Note [Do not compile initializers with AVX]
 
-#include <ATen/cpu/vec/intrinsics.h>
-#include <ATen/cpu/vec/vec_base.h>
-#include <c10/util/irange.h>
+#include <torch/headeronly/cpu/vec/intrinsics.h>
+#include <torch/headeronly/cpu/vec/vec_base.h>
+#include <torch/headeronly/util/irange.h>
 
 #include <limits>
+#include <torch/headeronly/util/Exception.h>
 #if defined(CPU_CAPABILITY_AVX512)
 #define SLEEF_STATIC_LIBS
 #include <sleef.h>
@@ -28,6 +29,7 @@ class Vectorized<float> {
   static constexpr __m512i zero_vec{0, 0, 0, 0, 0, 0, 0, 0};
 
  public:
+  using headeronly_vector_tag = std::true_type;
   __m512 values;
   using value_type = float;
   using size_type = int;
@@ -210,7 +212,7 @@ class Vectorized<float> {
   Vectorized<float> map(float (*const f)(float)) const {
     __at_align__ float tmp[size()];
     store(tmp);
-    for (const auto i : c10::irange(size())) {
+    for (const auto i : torch::headeronly::irange(size())) {
       tmp[i] = f(tmp[i]);
     }
     return loadu(tmp);
@@ -232,7 +234,7 @@ class Vectorized<float> {
         _mm512_castps_si512(zero_vec), not_nan_mask, 0xFFFFFFFF);
     const auto nan_mask = _mm512_cmp_ps_mask(
         _mm512_castsi512_ps(not_nan_vec), zero_vec, _CMP_EQ_OQ);
-    const auto pi = _mm512_set1_ps(c10::pi<double>);
+    const auto pi = _mm512_set1_ps(torch::headeronly::pi<double>);
 
     const auto neg_mask = _mm512_movepi32_mask(_mm512_castps_si512(values));
     auto angle = _mm512_mask_blend_ps(neg_mask, zero_vec, pi);
@@ -333,7 +335,7 @@ class Vectorized<float> {
     return Vectorized<float>(Sleef_erfcf16_u15(values));
   }
   Vectorized<float> erfinv() const {
-    return map(calc_erfinv);
+    return map(torch::headeronly::calc_erfinv);
   }
   Vectorized<float> exp() const {
     return Vectorized<float>(Sleef_expf16_u10(values));
@@ -519,21 +521,21 @@ class Vectorized<float> {
     return Vectorized<float>(Sleef_hypotf16_u05(values, b));
   }
   Vectorized<float> i0() const {
-    return map(calc_i0);
+    return map(torch::headeronly::calc_i0);
   }
   Vectorized<float> i0e() const {
-    return map(calc_i0e);
+    return map(torch::headeronly::calc_i0e);
   }
   Vectorized<float> digamma() const {
-    return map(calc_digamma);
+    return map(torch::headeronly::calc_digamma);
   }
   Vectorized<float> igamma(const Vectorized<float>& x) const {
     __at_align__ float tmp[size()];
     __at_align__ float tmp_x[size()];
     store(tmp);
     x.store(tmp_x);
-    for (const auto i : c10::irange(size())) {
-      tmp[i] = calc_igamma(tmp[i], tmp_x[i]);
+    for (const auto i : torch::headeronly::irange(size())) {
+      tmp[i] = torch::headeronly::calc_igamma(tmp[i], tmp_x[i]);
     }
     return loadu(tmp);
   }
@@ -542,8 +544,8 @@ class Vectorized<float> {
     __at_align__ float tmp_x[size()];
     store(tmp);
     x.store(tmp_x);
-    for (const auto i : c10::irange(size())) {
-      tmp[i] = calc_igammac(tmp[i], tmp_x[i]);
+    for (const auto i : torch::headeronly::irange(size())) {
+      tmp[i] = torch::headeronly::calc_igammac(tmp[i], tmp_x[i]);
     }
     return loadu(tmp);
   }
@@ -848,11 +850,14 @@ Vectorized<float> inline fnmsub(
 // https://github.com/pytorch/FBGEMM/blob/39a423e4ad1a04b77fea81c7d09c3e6f8984fae9/src/UtilsAvx512.cc#L230-L304
 // kernel for transposing mxn where m, n <= 16
 // (M + 1) / 2 * 2 + (M + 3) / 4 * 4 + (M + 7) / 8 * 8 + N instructions
+namespace avx512_detail {
+
+template <typename Check>
 inline void transpose_block(
     at::vec::VectorizedN<float, 16>& input,
     int M = 16,
     int N = 16) {
-  TORCH_CHECK(M <= 16 && N <= 16, "transpose_block expects M, N <= 16.");
+  Check::check(M <= 16 && N <= 16, "transpose_block expects M, N <= 16.");
   // unpacking and interleaving 32-bit elements
   __m512 temp[16];
   int i;
@@ -910,6 +915,7 @@ inline void transpose_block(
 // https://github.com/pytorch/FBGEMM/blob/39a423e4ad1a04b77fea81c7d09c3e6f8984fae9/src/UtilsAvx512.cc#L230-L304
 // kernel for transposing mxn where m, n <= 16
 // M + (M + 1) / 2 * 2 + (M + 3) / 4 * 4 + (M + 7) / 8 * 8 + 2 * N instructions
+template <typename Check>
 inline void transpose_mxn_16x16(
     const float* src,
     int64_t ld_src,
@@ -917,7 +923,7 @@ inline void transpose_mxn_16x16(
     int64_t ld_dst,
     int M,
     int N) {
-  TORCH_CHECK(M <= 16 && N <= 16, "transpose_mxn<float> expects M, N <= 16.");
+  Check::check(M <= 16 && N <= 16, "transpose_mxn<float> expects M, N <= 16.");
   // load from src to registers
   at::vec::VectorizedN<float, 16> input;
   int i;
@@ -938,7 +944,7 @@ inline void transpose_mxn_16x16(
     input[i] = _mm512_setzero_ps();
   }
 
-  transpose_block(input, M, N);
+  transpose_block<Check>(input, M, N);
 
   // store from registers to dst
   if (M == 16) {
@@ -953,8 +959,8 @@ inline void transpose_mxn_16x16(
   }
 }
 
-template <>
-inline void transpose_mxn<float>(
+template <typename Check>
+inline void transpose_float(
     const float* src,
     int64_t ld_src,
     float* dst,
@@ -965,13 +971,13 @@ inline void transpose_mxn<float>(
   for (; i < M / 16 * 16; i += 16) {
     int64_t j = 0;
     for (; j < N / 16 * 16; j += 16) {
-      transpose_mxn_16x16(
+      transpose_mxn_16x16<Check>(
           src + i * ld_src + j, ld_src, dst + j * ld_dst + i, ld_dst, 16, 16);
     }
     // handle remainder j
     int nrem = N - j;
     if (nrem > 0) {
-      transpose_mxn_16x16(
+      transpose_mxn_16x16<Check>(
           src + i * ld_src + j, ld_src, dst + j * ld_dst + i, ld_dst, 16, nrem);
     }
   }
@@ -980,30 +986,57 @@ inline void transpose_mxn<float>(
   if (mrem > 0) {
     int j = 0;
     for (; j < N / 16 * 16; j += 16) {
-      transpose_mxn_16x16(
+      transpose_mxn_16x16<Check>(
           src + i * ld_src + j, ld_src, dst + j * ld_dst + i, ld_dst, mrem, 16);
     }
     // handle remainder j
     int nrem = N - j;
-    transpose_mxn_16x16(
+    transpose_mxn_16x16<Check>(
         src + i * ld_src + j, ld_src, dst + j * ld_dst + i, ld_dst, mrem, nrem);
   }
 }
 
-template <
-    typename T,
-    int M,
-    int N,
-    typename std::enable_if_t<std::is_same_v<T, float>, int> = 0>
-inline void transpose_mxn(
-    const float* src,
-    int64_t ld_src,
-    float* dst,
-    int64_t ld_dst) {
-  transpose_mxn<float>(src, ld_src, dst, ld_dst, M, N);
-}
+} // namespace avx512_detail
 
 #endif
 
 } // namespace CPU_CAPABILITY
 } // namespace at::vec
+
+#if defined(CPU_CAPABILITY_AVX512)
+HIDDEN_NAMESPACE_BEGIN(torch, headeronly, vec)
+inline namespace CPU_CAPABILITY {
+
+namespace avx512_detail {
+struct Avx512FloatTransposeCheck {
+  static void check(bool condition, const char* message) {
+    STD_TORCH_CHECK(condition, message);
+  }
+};
+} // namespace avx512_detail
+
+inline void transpose_block(
+    at::vec::VectorizedN<float, 16>& input,
+    int M = 16,
+    int N = 16) {
+  at::vec::avx512_detail::transpose_block<avx512_detail::Avx512FloatTransposeCheck>(input, M, N);
+}
+
+inline void transpose_mxn_16x16(
+    const float* src,
+    int64_t ld_src,
+    float* dst,
+    int64_t ld_dst,
+    int M,
+    int N) {
+  at::vec::avx512_detail::transpose_mxn_16x16<avx512_detail::Avx512FloatTransposeCheck>(src, ld_src, dst, ld_dst, M, N);
+}
+
+inline void transpose_mxn(
+    const float* src, int64_t ld_src, float* dst, int64_t ld_dst, int M, int N) {
+  at::vec::avx512_detail::transpose_float<avx512_detail::Avx512FloatTransposeCheck>(src, ld_src, dst, ld_dst, M, N);
+}
+
+} // namespace CPU_CAPABILITY
+HIDDEN_NAMESPACE_END(torch, headeronly, vec)
+#endif

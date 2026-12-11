@@ -1,8 +1,8 @@
 #pragma once
 
-#include <ATen/cpu/vec/intrinsics.h>
-#include <ATen/cpu/vec/vec_base.h>
-#include <ATen/cpu/vec/vec_mask.h>
+#include <torch/headeronly/cpu/vec/intrinsics.h>
+#include <torch/headeronly/cpu/vec/vec_base.h>
+#include <torch/headeronly/cpu/vec/vec_mask.h>
 
 namespace at::vec {
 inline namespace CPU_CAPABILITY {
@@ -22,7 +22,7 @@ struct VecMaskLoad<
   static inline VectorizedN<T, dst_n> apply(
       const T* ptr,
       const VecMask<mask_t, mask_n>& vec_mask) {
-    at::vec::Vectorized<T> zero_vec(0);
+    Vectorized<T> zero_vec(0);
     auto all_ones = _mm512_set1_epi32(0xFFFFFFFF);
     VectorizedN<mask_t, 2> tmp_vec;
     VectorizedN<T, dst_n> result;
@@ -56,7 +56,7 @@ struct VecMaskLoad<
   static inline VectorizedN<T, dst_n> apply(
       const T* ptr,
       const VecMask<mask_t, dst_n>& vec_mask) {
-    at::vec::Vectorized<T> zero_vec(0);
+    Vectorized<T> zero_vec(0);
     auto all_ones = _mm512_set1_epi32(0xFFFFFFFF);
     VectorizedN<T, dst_n> result;
 #ifndef _MSC_VER
@@ -85,7 +85,7 @@ struct VecMaskLoad<
     mask_t,
     dst_n,
     std::enable_if_t<
-        std::is_same_v<data_t, BFloat16> || std::is_same_v<data_t, Half>>> {
+        std::is_same_v<data_t, torch::headeronly::BFloat16> || std::is_same_v<data_t, torch::headeronly::Half>>> {
   static inline VectorizedN<data_t, dst_n> apply(
       const data_t* ptr,
       const VecMask<mask_t, dst_n>& vec_mask) {
@@ -119,7 +119,7 @@ struct VecMaskLoad<
     mask_n,
     typename std::enable_if_t<
         (mask_n == 2 * dst_n && dst_n >= 1) &&
-        (std::is_same_v<data_t, BFloat16> || std::is_same_v<data_t, Half>)>> {
+        (std::is_same_v<data_t, torch::headeronly::BFloat16> || std::is_same_v<data_t, torch::headeronly::Half>)>> {
   static inline VectorizedN<data_t, dst_n> apply(
       const data_t* ptr,
       const VecMask<mask_t, mask_n>& vec_mask) {
@@ -177,10 +177,10 @@ struct VecMaskLoad<
       const data_t* ptr,
       const VecMask<mask_t, 1>& vec_mask) {
     auto all_ones = _mm512_set1_epi32(0xFFFFFFFF);
-    at::vec::Vectorized<data_t> zero_vec(0);
+    Vectorized<data_t> zero_vec(0);
     auto int_mask = vec_mask.template cast<int, 1>()[0];
     auto mmask = _mm512_cmp_epi32_mask(int_mask, all_ones, _MM_CMPINT_EQ);
-    at::vec::VectorizedN<data_t, 2> result;
+    VectorizedN<data_t, 2> result;
     if constexpr (std::is_same_v<data_t, double>) {
       result[0] = _mm512_mask_loadu_pd(zero_vec, (__mmask8)mmask, ptr);
       result[1] =
@@ -189,34 +189,6 @@ struct VecMaskLoad<
       result[0] = _mm512_mask_loadu_epi64(zero_vec, (__mmask8)mmask, ptr);
       result[1] =
           _mm512_mask_loadu_epi64(zero_vec, (__mmask8)(mmask >> 8), ptr + 8);
-    }
-    return result;
-  }
-};
-
-template <int N>
-struct VecMaskCast<float, N, int, N> {
-  static inline VecMask<float, N> apply(const VecMask<int, N>& vec_mask) {
-    VectorizedN<float, N> result;
-#ifndef _MSC_VER
-#pragma unroll
-#endif
-    for (int i = 0; i < N; ++i) {
-      result[i] = _mm512_castsi512_ps(vec_mask[i]);
-    }
-    return result;
-  }
-};
-
-template <int N>
-struct VecMaskCast<int, N, float, N> {
-  static inline VecMask<int, N> apply(const VecMask<float, N>& vec_mask) {
-    VectorizedN<int, N> result;
-#ifndef _MSC_VER
-#pragma unroll
-#endif
-    for (int i = 0; i < N; ++i) {
-      result[i] = _mm512_castps_si512(vec_mask[i]);
     }
     return result;
   }
@@ -301,22 +273,6 @@ struct VecMaskCast<
 };
 
 template <>
-struct VecMaskCast<double, 2, float, 1> {
-  static inline VecMask<double, 2> apply(const VecMask<float, 1>& vec_mask) {
-    auto int64_mask = VecMaskCast<int64_t, 2, float, 1>::apply(vec_mask);
-    return VecMaskCast<double, 2, int64_t, 2>::apply(int64_mask);
-  }
-};
-
-template <>
-struct VecMaskCast<float, 1, double, 2> {
-  static inline VecMask<float, 1> apply(const VecMask<double, 2>& vec_mask) {
-    auto int64_mask = VecMaskCast<int64_t, 2, double, 2>::apply(vec_mask);
-    return VecMaskCast<float, 1, int64_t, 2>::apply(int64_mask);
-  }
-};
-
-template <>
 inline bool VecMask<int, 1>::all_zero() const {
   __mmask16 mask = _mm512_test_epi32_mask(mask_[0], mask_[0]);
   return mask == 0;
@@ -375,14 +331,11 @@ struct VecMaskCheck<int64_t, N> {
     return cast<int, 1>().method args;                      \
   }
 
-VEC_MASK_METHOD_WITH_CAST_TO_INT(float, 1, bool, all_zero, (), ())
 VEC_MASK_METHOD_WITH_CAST_TO_INT(int64_t, 2, bool, all_zero, (), ())
-VEC_MASK_METHOD_WITH_CAST_TO_INT(float, 1, bool, is_masked, (int i), (i))
 VEC_MASK_METHOD_WITH_CAST_TO_INT(int64_t, 2, bool, is_masked, (int i), (i))
-VEC_MASK_METHOD_WITH_CAST_TO_INT(float, 1, bool, all_masked, (), ())
 VEC_MASK_METHOD_WITH_CAST_TO_INT(int64_t, 2, bool, all_masked, (), ())
 
-#undef VEC_MASK_DEFINE_METHOD_WITH_CAST_TO_INT
+#undef VEC_MASK_METHOD_WITH_CAST_TO_INT
 
 #endif
 

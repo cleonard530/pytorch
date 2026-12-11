@@ -1,8 +1,8 @@
 #pragma once
 
-#include <ATen/cpu/vec/intrinsics.h>
-#include <ATen/cpu/vec/vec_base.h>
-#include <ATen/cpu/vec/vec_mask.h>
+#include <torch/headeronly/cpu/vec/intrinsics.h>
+#include <torch/headeronly/cpu/vec/vec_base.h>
+#include <torch/headeronly/cpu/vec/vec_mask.h>
 
 namespace at::vec {
 inline namespace CPU_CAPABILITY {
@@ -84,17 +84,17 @@ struct VecMaskLoad<
       const T* ptr,
       const VecMask<mask_t, 1>& vec_mask) {
     auto int64_mask = vec_mask.template cast<int64_t, 2>();
-    auto result = at::vec::VectorizedN<T, 2>();
+    auto result = VectorizedN<T, 2>();
     if constexpr (std::is_same_v<T, double>) {
       result[0] = _mm256_maskload_pd(ptr, int64_mask[0]);
       result[1] = _mm256_maskload_pd(
-          ptr + at::vec::Vectorized<T>::size(), int64_mask[1]);
+          ptr + Vectorized<T>::size(), int64_mask[1]);
     } else {
       result[0] = _mm256_maskload_epi64(
           reinterpret_cast<const long long*>(ptr), int64_mask[0]);
       result[1] = _mm256_maskload_epi64(
           reinterpret_cast<const long long*>(
-              ptr + at::vec::Vectorized<T>::size()),
+              ptr + Vectorized<T>::size()),
           int64_mask[1]);
     }
     return result;

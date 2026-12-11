@@ -1,3 +1,5 @@
+#pragma once
+
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -9,15 +11,31 @@
 #include <sleef.h>
 #include <vecintrin.h>
 #endif
-#include <ATen/cpu/vec/intrinsics.h>
-#include <ATen/cpu/vec/vec_base.h>
-#include <c10/util/complex.h>
+#include <torch/headeronly/cpu/vec/intrinsics.h>
+#include <torch/headeronly/cpu/vec/vec_base.h>
+#include <torch/headeronly/util/Exception.h>
+#include <torch/headeronly/util/complex.h>
 
 namespace at {
 namespace vec {
 
 // See Note [CPU_CAPABILITY namespace]
 inline namespace CPU_CAPABILITY {
+
+namespace detail {
+
+template <typename T, bool IsHeaderOnly>
+using ZVectorized = Vectorized<T, void, IsHeaderOnly>;
+
+template <bool IsHeaderOnly>
+[[noreturn]] void zarch_complex_ordering_error();
+
+template <>
+[[noreturn]] inline void zarch_complex_ordering_error<true>() {
+  STD_TORCH_CHECK(false, "not supported for complex numbers");
+}
+
+} // namespace detail
 
 template <typename T>
 constexpr bool is_zarch_implemented() {
@@ -32,14 +50,14 @@ constexpr bool is_zarch_implemented() {
 template <typename T>
 constexpr bool is_zarch_implemented_quant() {
   return (
-      std::is_same_v<T, c10::qint32> || std::is_same_v<T, c10::qint8> ||
-      std::is_same_v<T, c10::quint8>);
+      std::is_same_v<T, torch::headeronly::qint32> || std::is_same_v<T, torch::headeronly::qint8> ||
+      std::is_same_v<T, torch::headeronly::quint8>);
 }
 
 template <typename T>
 constexpr bool is_zarch_implemented_complex() {
-  return std::is_same_v<T, c10::complex<float>> ||
-      std::is_same_v<T, c10::complex<double>>;
+  return std::is_same_v<T, torch::headeronly::complex<float>> ||
+      std::is_same_v<T, torch::headeronly::complex<double>>;
 }
 
 template <int N>
@@ -221,13 +239,13 @@ constexpr int maskForComplex<16>(uint32_t mask) {
   return complex_mask;
 }
 
-template <typename T = c10::complex<float>>
+template <typename T = torch::headeronly::complex<float>>
 constexpr int blend_choice() {
   return 0xAA;
 }
 
 template <>
-constexpr int blend_choice<c10::complex<double>>() {
+constexpr int blend_choice<torch::headeronly::complex<double>>() {
   return 0x0A;
 }
 
@@ -317,8 +335,8 @@ template <typename T>
 struct is_vec_specialized_for<T, std::enable_if_t<is_zarch_implemented<T>()>>
     : std::bool_constant<true> {};
 
-template <typename T>
-struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
+template <typename T, bool IsHeaderOnly>
+struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>, IsHeaderOnly> {
  public:
   using value_type = T;
   using vtype = ZSimdVect<T>;
@@ -342,7 +360,7 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
 
   template <typename U, typename DUMMY = void>
   struct LoaduHelper {
-    static Vectorized<T> C10_ALWAYS_INLINE
+    static Vectorized C10_ALWAYS_INLINE
     loadu(const U* ptr, int count = size()) {
       __at_align__ ElementType tmp_values[size()] = {};
       std::memcpy(
@@ -354,7 +372,7 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
 
   template <typename DUMMY>
   struct LoaduHelper<ElementType, DUMMY> {
-    static Vectorized<T> C10_ALWAYS_INLINE
+    static Vectorized C10_ALWAYS_INLINE
     loadu(const ElementType* ptr, int count = size()) {
       if (count == size()) {
         return {vec_xl(0, ptr)};
@@ -369,13 +387,13 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
   };
 
   template <typename U>
-  static Vectorized<T> C10_ALWAYS_INLINE
+  static Vectorized C10_ALWAYS_INLINE
   loadu(const U* ptr, int count = size()) {
     return LoaduHelper<U>::loadu(ptr, count);
   }
 
   template <typename U>
-  static Vectorized<T> C10_ALWAYS_INLINE loadu_one_fourth(const U* ptr) {
+  static Vectorized C10_ALWAYS_INLINE loadu_one_fourth(const U* ptr) {
     // load only first 4 bytes
     // only intended to be used with uint8_t
     return loadu(ptr, 4 / sizeof(ElementType));
@@ -384,7 +402,7 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
   template <typename U, typename DUMMY = void>
   struct StoreHelper {
     static void C10_ALWAYS_INLINE
-    store(const Vectorized<T>& vec, U* ptr, int count = size()) {
+    store(const Vectorized& vec, U* ptr, int count = size()) {
       if (count > 0) {
         __at_align__ ElementType tmp_values[size()];
         vec_xst(vec._vec, 0, &(tmp_values[0]));
@@ -397,7 +415,7 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
   template <typename DUMMY>
   struct StoreHelper<ElementType, DUMMY> {
     static void C10_ALWAYS_INLINE
-    store(const Vectorized<T>& vec, ElementType* ptr, int count = size()) {
+    store(const Vectorized& vec, ElementType* ptr, int count = size()) {
       if (count == size()) {
         vec_xst(vec._vec, 0, ptr);
       } else if (count > 0) {
@@ -430,10 +448,10 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
     return (vmaskType)_vec;
   }
 
-  static Vectorized<T> C10_ALWAYS_INLINE blendv(
-      const Vectorized<T>& a,
-      const Vectorized<T>& b,
-      const Vectorized<T>& mask) {
+  static Vectorized C10_ALWAYS_INLINE blendv(
+      const Vectorized& a,
+      const Vectorized& b,
+      const Vectorized& mask) {
     return {vec_sel(a._vec, b._vec, mask.vecb())};
   }
 
@@ -484,24 +502,24 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
             s16} {}
 
   template <typename step_t, typename U = T>
-  static std::enable_if_t<sizeof(U) == 8, Vectorized<T>> arange(
+  static std::enable_if_t<sizeof(U) == 8, Vectorized> arange(
       T base = 0,
       step_t step = static_cast<step_t>(1)) {
-    return Vectorized<T>(base, base + step);
+    return Vectorized(base, base + step);
   }
 
   template <typename step_t, typename U = T>
-  static std::enable_if_t<sizeof(U) == 4, Vectorized<T>> arange(
+  static std::enable_if_t<sizeof(U) == 4, Vectorized> arange(
       T base = 0,
       step_t step = static_cast<step_t>(1)) {
-    return Vectorized<T>(base, base + step, base + 2 * step, base + 3 * step);
+    return Vectorized(base, base + step, base + 2 * step, base + 3 * step);
   }
 
   template <typename step_t, typename U = T>
-  static std::enable_if_t<sizeof(U) == 2, Vectorized<T>> arange(
+  static std::enable_if_t<sizeof(U) == 2, Vectorized> arange(
       T base = 0,
       step_t step = static_cast<step_t>(1)) {
-    return Vectorized<T>(
+    return Vectorized(
         base,
         base + step,
         base + 2 * step,
@@ -513,10 +531,10 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
   }
 
   template <typename step_t, typename U = T>
-  static std::enable_if_t<sizeof(U) == 1, Vectorized<T>> arange(
+  static std::enable_if_t<sizeof(U) == 1, Vectorized> arange(
       T base = 0,
       step_t step = static_cast<step_t>(1)) {
-    return Vectorized<T>(
+    return Vectorized(
         base,
         base + step,
         base + 2 * step,
@@ -537,36 +555,36 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
 
   // blend section
   template <int64_t mask>
-  static std::enable_if_t<blendChoice<sizeof(T)>(mask) == 0, Vectorized<T>>
-      C10_ALWAYS_INLINE blend(const Vectorized<T>& a, const Vectorized<T>& b) {
+  static std::enable_if_t<blendChoice<sizeof(T)>(mask) == 0, Vectorized>
+      C10_ALWAYS_INLINE blend(const Vectorized& a, const Vectorized& b) {
     return a;
   }
 
   template <int64_t mask>
-  static std::enable_if_t<blendChoice<sizeof(T)>(mask) == 1, Vectorized<T>>
-      C10_ALWAYS_INLINE blend(const Vectorized<T>& a, const Vectorized<T>& b) {
+  static std::enable_if_t<blendChoice<sizeof(T)>(mask) == 1, Vectorized>
+      C10_ALWAYS_INLINE blend(const Vectorized& a, const Vectorized& b) {
     return b;
   }
 
   template <int64_t mask>
-  static std::enable_if_t<blendChoice<sizeof(T)>(mask) == 2, Vectorized<T>>
-      C10_ALWAYS_INLINE blend(const Vectorized<T>& a, const Vectorized<T>& b) {
+  static std::enable_if_t<blendChoice<sizeof(T)>(mask) == 2, Vectorized>
+      C10_ALWAYS_INLINE blend(const Vectorized& a, const Vectorized& b) {
     const vmaskType mask_value = GetMask<sizeof(T)>(mask);
     return {(vtype)vec_sel(a._vec, b._vec, mask_value)};
   }
 
   template <int16_t Z, int16_t C>
-  static inline std::enable_if_t<(Z >= C), Vectorized<T>> set_inner(
-      const Vectorized<T>& a,
-      const Vectorized<T>& b,
+  static inline std::enable_if_t<(Z >= C), Vectorized> set_inner(
+      const Vectorized& a,
+      const Vectorized& b,
       size_t count) {
     return b;
   }
 
   template <int16_t Z, int16_t C>
-  static inline std::enable_if_t<(Z < C), Vectorized<T>> set_inner(
-      const Vectorized<T>& a,
-      const Vectorized<T>& b,
+  static inline std::enable_if_t<(Z < C), Vectorized> set_inner(
+      const Vectorized& a,
+      const Vectorized& b,
       size_t count) {
     if (count == Z)
       return blend<allbitset(Z)>(a, b);
@@ -574,9 +592,9 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
       return set_inner<Z + 1, C>(a, b, count);
   }
 
-  static Vectorized<T> set(
-      const Vectorized<T>& a,
-      const Vectorized<T>& b,
+  static Vectorized set(
+      const Vectorized& a,
+      const Vectorized& b,
       size_t count = size()) {
     if (count == 0)
       return a;
@@ -591,76 +609,76 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
     return _vec[idx];
   }
 
-  Vectorized<T> _not() const {
+  Vectorized _not() const {
     return {(vtype)vec_nor(vecb(), vecb())};
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE operator==(const Vectorized<T>& other) const {
-    return Vectorized<T>{vec_cmpeq(_vec, other._vec)};
+  Vectorized C10_ALWAYS_INLINE operator==(const Vectorized& other) const {
+    return Vectorized{vec_cmpeq(_vec, other._vec)};
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE operator!=(const Vectorized<T>& other) const {
-    return Vectorized<T>{vec_cmpeq(_vec, other._vec)}._not();
+  Vectorized C10_ALWAYS_INLINE operator!=(const Vectorized& other) const {
+    return Vectorized{vec_cmpeq(_vec, other._vec)}._not();
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE operator>(const Vectorized<T>& other) const {
-    return Vectorized<T>{vec_cmpgt(_vec, other._vec)};
+  Vectorized C10_ALWAYS_INLINE operator>(const Vectorized& other) const {
+    return Vectorized{vec_cmpgt(_vec, other._vec)};
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE operator>=(const Vectorized<T>& other) const {
-    return Vectorized<T>{vec_cmpge(_vec, other._vec)};
+  Vectorized C10_ALWAYS_INLINE operator>=(const Vectorized& other) const {
+    return Vectorized{vec_cmpge(_vec, other._vec)};
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE operator<(const Vectorized<T>& other) const {
-    return Vectorized<T>{vec_cmplt(_vec, other._vec)};
+  Vectorized C10_ALWAYS_INLINE operator<(const Vectorized& other) const {
+    return Vectorized{vec_cmplt(_vec, other._vec)};
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE operator<=(const Vectorized<T>& other) const {
-    return Vectorized<T>{vec_cmple(_vec, other._vec)};
+  Vectorized C10_ALWAYS_INLINE operator<=(const Vectorized& other) const {
+    return Vectorized{vec_cmple(_vec, other._vec)};
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE eq(const Vectorized<T>& other) const {
-    return (*this == other) & Vectorized<T>((T)1.0);
+  Vectorized C10_ALWAYS_INLINE eq(const Vectorized& other) const {
+    return (*this == other) & Vectorized((T)1.0);
   }
-  Vectorized<T> C10_ALWAYS_INLINE ne(const Vectorized<T>& other) const {
-    return (*this != other) & Vectorized<T>((T)1.0);
+  Vectorized C10_ALWAYS_INLINE ne(const Vectorized& other) const {
+    return (*this != other) & Vectorized((T)1.0);
   }
-  Vectorized<T> C10_ALWAYS_INLINE gt(const Vectorized<T>& other) const {
-    return (*this > other) & Vectorized<T>((T)1.0);
+  Vectorized C10_ALWAYS_INLINE gt(const Vectorized& other) const {
+    return (*this > other) & Vectorized((T)1.0);
   }
-  Vectorized<T> C10_ALWAYS_INLINE ge(const Vectorized<T>& other) const {
-    return (*this >= other) & Vectorized<T>((T)1.0);
+  Vectorized C10_ALWAYS_INLINE ge(const Vectorized& other) const {
+    return (*this >= other) & Vectorized((T)1.0);
   }
-  Vectorized<T> C10_ALWAYS_INLINE lt(const Vectorized<T>& other) const {
-    return (*this < other) & Vectorized<T>((T)1.0);
+  Vectorized C10_ALWAYS_INLINE lt(const Vectorized& other) const {
+    return (*this < other) & Vectorized((T)1.0);
   }
-  Vectorized<T> C10_ALWAYS_INLINE le(const Vectorized<T>& other) const {
-    return (*this <= other) & Vectorized<T>((T)1.0);
+  Vectorized C10_ALWAYS_INLINE le(const Vectorized& other) const {
+    return (*this <= other) & Vectorized((T)1.0);
   }
 
   template <typename U = T, std::enable_if_t<!std::is_unsigned_v<U>, int> = 0>
-  Vectorized<U> C10_ALWAYS_INLINE abs() const {
+  detail::ZVectorized<U, IsHeaderOnly> C10_ALWAYS_INLINE abs() const {
     return {vec_abs(_vec)};
   }
 
   template <typename U = T, std::enable_if_t<std::is_unsigned_v<U>, int> = 0>
-  Vectorized<U> C10_ALWAYS_INLINE abs() const {
+  detail::ZVectorized<U, IsHeaderOnly> C10_ALWAYS_INLINE abs() const {
     return {_vec};
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE neg() const {
+  Vectorized C10_ALWAYS_INLINE neg() const {
     return {-_vec};
   }
 
-  Vectorized<T> isnan() const {
+  Vectorized isnan() const {
     auto x = *this;
     auto ret = (x == x);
     return ret._not();
   }
 
   bool has_inf_nan() const {
-    for (const auto i : c10::irange(size())) {
-      if (_isnan(_vec[i]) || _isinf(_vec[i])) {
+    for (const auto i : torch::headeronly::irange(size())) {
+      if (torch::headeronly::_isnan(_vec[i]) || torch::headeronly::_isinf(_vec[i])) {
         return true;
       }
     }
@@ -670,29 +688,29 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
   template <
       typename U = T,
       std::enable_if_t<std::is_floating_point_v<U>, int> = 0>
-  Vectorized<U> angle() const {
+  detail::ZVectorized<U, IsHeaderOnly> angle() const {
     auto tmp = blendv(
-        Vectorized<U>(0),
-        Vectorized<U>(c10::pi<U>),
-        Vectorized<U>(c10::pi<U>).copysign(*this) < Vectorized<U>(0));
+        detail::ZVectorized<U, IsHeaderOnly>(0),
+        detail::ZVectorized<U, IsHeaderOnly>(torch::headeronly::pi<U>),
+        detail::ZVectorized<U, IsHeaderOnly>(torch::headeronly::pi<U>).copysign(*this) < detail::ZVectorized<U, IsHeaderOnly>(0));
     return blendv(tmp, *this, isnan());
   }
 
   template <
       typename U = T,
       std::enable_if_t<!std::is_floating_point_v<U>, int> = 0>
-  Vectorized<U> angle() const {
+  detail::ZVectorized<U, IsHeaderOnly> angle() const {
     return blendv(
-        Vectorized<U>(0), Vectorized<U>(c10::pi<U>), *this < Vectorized<U>(0));
+        detail::ZVectorized<U, IsHeaderOnly>(0), detail::ZVectorized<U, IsHeaderOnly>(torch::headeronly::pi<U>), *this < detail::ZVectorized<U, IsHeaderOnly>(0));
   }
 
-  Vectorized<T> real() const {
+  Vectorized real() const {
     return *this;
   }
-  Vectorized<T> imag() const {
-    return Vectorized<T>{0};
+  Vectorized imag() const {
+    return Vectorized{0};
   }
-  Vectorized<T> conj() const {
+  Vectorized conj() const {
     return *this;
   }
 
@@ -700,81 +718,81 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
       typename U = T,
       std::enable_if_t<std::is_floating_point_v<U>, int> = 0>
   int zero_mask() const {
-    auto cmp = (*this == Vectorized<U>(0));
+    auto cmp = (*this == detail::ZVectorized<U, IsHeaderOnly>(0));
     constexpr auto mask_zero_bits = GetBpermZeroMask<U>();
     ZSimdVectBinary<uint64_t> result0 =
         vec_bperm_u128((ZSimdVectBinary<uint8_t>)cmp.vecb(), mask_zero_bits);
     return result0[0];
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE floor() const {
+  Vectorized C10_ALWAYS_INLINE floor() const {
     return {vec_floor(_vec)};
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE ceil() const {
+  Vectorized C10_ALWAYS_INLINE ceil() const {
     return {vec_ceil(_vec)};
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE round() const {
+  Vectorized C10_ALWAYS_INLINE round() const {
     return {vec_round(_vec)};
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE rint() const {
+  Vectorized C10_ALWAYS_INLINE rint() const {
     return {vec_rint(_vec)};
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE trunc() const {
+  Vectorized C10_ALWAYS_INLINE trunc() const {
     return {vec_trunc(_vec)};
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE frac() const {
+  Vectorized C10_ALWAYS_INLINE frac() const {
     return *this - trunc();
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE sqrt() const {
+  Vectorized C10_ALWAYS_INLINE sqrt() const {
     return {vec_sqrt(_vec)};
   }
-  Vectorized<T> C10_ALWAYS_INLINE reciprocal() const {
-    return Vectorized<T>((T)1) / (*this);
+  Vectorized C10_ALWAYS_INLINE reciprocal() const {
+    return Vectorized((T)1) / (*this);
   }
-  Vectorized<T> C10_ALWAYS_INLINE rsqrt() const {
+  Vectorized C10_ALWAYS_INLINE rsqrt() const {
     return sqrt().reciprocal();
   }
 
   template <typename U = T, std::enable_if_t<std::is_same_v<U, float>, int> = 0>
-  inline Vectorized<T> mapOrdinary(float (*const f)(float)) const {
+  inline Vectorized mapOrdinary(float (*const f)(float)) const {
     float a00 = f(_vec[0]);
     float a01 = f(_vec[1]);
     float a02 = f(_vec[2]);
     float a03 = f(_vec[3]);
-    return Vectorized<T>{a00, a01, a02, a03};
+    return Vectorized{a00, a01, a02, a03};
   }
 
   template <
       typename U = T,
       std::enable_if_t<std::is_same_v<U, double>, int> = 0>
-  inline Vectorized<T> mapOrdinary(double (*const f)(double)) const {
-    return Vectorized<T>(f(_vec[0]), f(_vec[1]));
+  inline Vectorized mapOrdinary(double (*const f)(double)) const {
+    return Vectorized(f(_vec[0]), f(_vec[1]));
   }
 
   template <typename U = T, std::enable_if_t<std::is_same_v<U, float>, int> = 0>
-  inline Vectorized<T> mapOrdinary(
+  inline Vectorized mapOrdinary(
       float (*const f)(float, float),
-      const Vectorized<T>& b) const {
+      const Vectorized& b) const {
     float a00 = f(_vec[0], b._vec[0]);
     float a01 = f(_vec[1], b._vec[1]);
     float a02 = f(_vec[2], b._vec[2]);
     float a03 = f(_vec[3], b._vec[3]);
-    return Vectorized<T>{a00, a01, a02, a03};
+    return Vectorized{a00, a01, a02, a03};
   }
 
   template <
       typename U = T,
       std::enable_if_t<std::is_same_v<U, double>, int> = 0>
-  inline Vectorized<T> mapOrdinary(
+  inline Vectorized mapOrdinary(
       double (*const f)(double, double),
-      const Vectorized<T>& b) const {
-    return Vectorized<T>(f(_vec[0], b._vec[0]), f(_vec[1], b._vec[1]));
+      const Vectorized& b) const {
+    return Vectorized(f(_vec[0], b._vec[0]), f(_vec[1], b._vec[1]));
   }
 
   template <
@@ -782,8 +800,8 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
       typename DoubleOp,
       typename U = T,
       std::enable_if_t<std::is_same_v<U, float>, int> = 0>
-  inline Vectorized<T> mapSleef(FloatOp f, DoubleOp d) const {
-    return Vectorized<T>{f(_vec)};
+  inline Vectorized mapSleef(FloatOp f, DoubleOp d) const {
+    return Vectorized{f(_vec)};
   }
 
   template <
@@ -791,8 +809,8 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
       typename DoubleOp,
       typename U = T,
       std::enable_if_t<std::is_same_v<U, double>, int> = 0>
-  inline Vectorized<T> mapSleef(FloatOp f, DoubleOp d) const {
-    return Vectorized<T>(d(_vec));
+  inline Vectorized mapSleef(FloatOp f, DoubleOp d) const {
+    return Vectorized(d(_vec));
   }
 
   template <
@@ -800,9 +818,9 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
       typename DoubleOp,
       typename U = T,
       std::enable_if_t<std::is_same_v<U, float>, int> = 0>
-  inline Vectorized<T> mapSleef(FloatOp f, DoubleOp d, const Vectorized<T>& b)
+  inline Vectorized mapSleef(FloatOp f, DoubleOp d, const Vectorized& b)
       const {
-    return Vectorized<T>{f(_vec, b._vec)};
+    return Vectorized{f(_vec, b._vec)};
   }
 
   template <
@@ -810,77 +828,77 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
       typename DoubleOp,
       typename U = T,
       std::enable_if_t<std::is_same_v<U, double>, int> = 0>
-  inline Vectorized<T> mapSleef(FloatOp f, DoubleOp d, const Vectorized<T>& b)
+  inline Vectorized mapSleef(FloatOp f, DoubleOp d, const Vectorized& b)
       const {
-    return Vectorized<T>(d(_vec, b._vec));
+    return Vectorized(d(_vec, b._vec));
   }
 
-  Vectorized<T> acos() const {
+  Vectorized acos() const {
     return mapSleef(Sleef_acosf4_u10, Sleef_acosd2_u10);
   }
-  Vectorized<T> asin() const {
+  Vectorized asin() const {
     return mapSleef(Sleef_asinf4_u10, Sleef_asind2_u10);
   }
-  Vectorized<T> atan() const {
+  Vectorized atan() const {
     return mapSleef(Sleef_atanf4_u10, Sleef_atand2_u10);
   }
-  Vectorized<T> atanh() const {
+  Vectorized atanh() const {
     return mapSleef(Sleef_atanhf4_u10, Sleef_atanhd2_u10);
   }
 
-  Vectorized<T> erf() const {
+  Vectorized erf() const {
     return mapSleef(Sleef_erff4_u10, Sleef_erfd2_u10);
   }
-  Vectorized<T> erfc() const {
+  Vectorized erfc() const {
     return mapSleef(Sleef_erfcf4_u15, Sleef_erfcd2_u15);
   }
 
-  Vectorized<T> exp() const {
+  Vectorized exp() const {
     return mapSleef(Sleef_expf4_u10, Sleef_expd2_u10);
   }
-  Vectorized<T> exp2() const {
+  Vectorized exp2() const {
     return mapSleef(Sleef_exp2f4_u10, Sleef_exp2d2_u10);
   }
-  Vectorized<T> expm1() const {
+  Vectorized expm1() const {
     return mapSleef(Sleef_expm1f4_u10, Sleef_expm1d2_u10);
   }
-  Vectorized<T> exp_u20() const {
+  Vectorized exp_u20() const {
     return exp();
   }
-  Vectorized<T> fexp_u20() const {
+  Vectorized fexp_u20() const {
     return exp();
   }
 
-  Vectorized<T> log() const {
+  Vectorized log() const {
     return mapSleef(Sleef_logf4_u10, Sleef_logd2_u10);
   }
-  Vectorized<T> log2() const {
+  Vectorized log2() const {
     return mapSleef(Sleef_log2f4_u10, Sleef_log2d2_u10);
   }
-  Vectorized<T> log10() const {
+  Vectorized log10() const {
     return mapSleef(Sleef_log10f4_u10, Sleef_log10d2_u10);
   }
-  Vectorized<T> log1p() const {
+  Vectorized log1p() const {
     return mapSleef(Sleef_log1pf4_u10, Sleef_log1pd2_u10);
   }
 
-  Vectorized<T> sin() const {
+  Vectorized sin() const {
     return mapSleef(Sleef_sinf4_u10, Sleef_sind2_u10);
   }
   // Sleef sinhf/coshf overflow for large float inputs where std::sinh/cosh
   // return finite results, because Sleef uses float-range intermediates
   // internally while the scalar C library uses double precision.
-  Vectorized<T> sinh() const {
+  Vectorized sinh() const {
     if constexpr (std::is_same_v<T, float>) {
       return mapOrdinary(std::sinh);
     } else {
       return mapSleef(Sleef_sinhf4_u10, Sleef_sinhd2_u10);
     }
   }
-  Vectorized<T> cos() const {
+  Vectorized cos() const {
     return mapSleef(Sleef_cosf4_u10, Sleef_cosd2_u10);
   }
-  Vectorized<T> cosh() const {
+  Vectorized cosh() const {
     if constexpr (std::is_same_v<T, float>) {
       return mapOrdinary(std::cosh);
     } else {
@@ -888,67 +906,67 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
     }
   }
 
-  Vectorized<T> tan() const {
+  Vectorized tan() const {
     return mapSleef(Sleef_tanf4_u10, Sleef_tand2_u10);
   }
-  Vectorized<T> tanh() const {
+  Vectorized tanh() const {
     return mapSleef(Sleef_tanhf4_u10, Sleef_tanhd2_u10);
   }
 
-  Vectorized<T> lgamma() const {
+  Vectorized lgamma() const {
     return mapSleef(Sleef_lgammaf4_u10, Sleef_lgammad2_u10);
   }
 
-  Vectorized<T> atan2(const Vectorized<T>& b) const {
+  Vectorized atan2(const Vectorized& b) const {
     return mapSleef(Sleef_atan2f4_u10, Sleef_atan2d2_u10, b);
   }
-  Vectorized<T> copysign(const Vectorized<T>& sign) const {
+  Vectorized copysign(const Vectorized& sign) const {
     return mapSleef(Sleef_copysignf4, Sleef_copysignd2, sign);
   }
-  Vectorized<T> fmod(const Vectorized<T>& q) const {
+  Vectorized fmod(const Vectorized& q) const {
     return mapSleef(Sleef_fmodf4, Sleef_fmodd2, q);
   }
 
-  Vectorized<T> hypot(const Vectorized<T>& b) const {
+  Vectorized hypot(const Vectorized& b) const {
     return mapSleef(Sleef_hypotf4_u05, Sleef_hypotd2_u05, b);
   }
 
-  Vectorized<T> pow(const Vectorized<T>& b) const {
+  Vectorized pow(const Vectorized& b) const {
     return mapSleef(Sleef_powf4_u10, Sleef_powd2_u10, b);
   }
 
-  Vectorized<T> nextafter(const Vectorized<T>& b) const {
+  Vectorized nextafter(const Vectorized& b) const {
     return mapSleef(Sleef_nextafterf4, Sleef_nextafterd2, b);
   }
 
-  Vectorized<T> erfinv() const {
-    return mapOrdinary(calc_erfinv);
+  Vectorized erfinv() const {
+    return mapOrdinary(torch::headeronly::calc_erfinv);
   }
 
-  Vectorized<T> digamma() const {
-    return mapOrdinary(calc_digamma);
+  Vectorized digamma() const {
+    return mapOrdinary(torch::headeronly::calc_digamma);
   }
 
-  Vectorized<T> igamma(const Vectorized<T>& x) const {
-    return mapOrdinary(calc_igamma, x);
+  Vectorized igamma(const Vectorized& x) const {
+    return mapOrdinary(torch::headeronly::calc_igamma, x);
   }
 
-  Vectorized<T> igammac(const Vectorized<T>& x) const {
-    return mapOrdinary(calc_igammac, x);
+  Vectorized igammac(const Vectorized& x) const {
+    return mapOrdinary(torch::headeronly::calc_igammac, x);
   }
 
-  Vectorized<T> i0() const {
-    return mapOrdinary(calc_i0);
+  Vectorized i0() const {
+    return mapOrdinary(torch::headeronly::calc_i0);
   }
 
-  Vectorized<T> i0e() const {
-    return mapOrdinary(calc_i0e);
+  Vectorized i0e() const {
+    return mapOrdinary(torch::headeronly::calc_i0e);
   }
 
   template <
       typename U = T,
       std::enable_if_t<!std::is_floating_point_v<U>, int> = 0>
-  Vectorized<T> minimum(const Vectorized<T>& other) const {
+  Vectorized minimum(const Vectorized& other) const {
     return {vec_min(_vec, other._vec)};
   }
 
@@ -956,8 +974,8 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
   template <
       typename U = T,
       std::enable_if_t<std::is_floating_point_v<U>, int> = 0>
-  Vectorized<T> minimum(const Vectorized<T>& other) const {
-    Vectorized<T> tmp = {vec_min(_vec, other._vec)};
+  Vectorized minimum(const Vectorized& other) const {
+    Vectorized tmp = {vec_min(_vec, other._vec)};
     tmp = blendv(tmp, *this, isnan());
     return blendv(tmp, other, other.isnan());
   }
@@ -965,7 +983,7 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
   template <
       typename U = T,
       std::enable_if_t<!std::is_floating_point_v<U>, int> = 0>
-  Vectorized<T> maximum(const Vectorized<T>& other) const {
+  Vectorized maximum(const Vectorized& other) const {
     return {vec_max(_vec, other._vec)};
   }
 
@@ -973,8 +991,8 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
   template <
       typename U = T,
       std::enable_if_t<std::is_floating_point_v<U>, int> = 0>
-  Vectorized<T> maximum(const Vectorized<T>& other) const {
-    Vectorized<T> tmp = {vec_max(_vec, other._vec)};
+  Vectorized maximum(const Vectorized& other) const {
+    Vectorized tmp = {vec_max(_vec, other._vec)};
     tmp = blendv(tmp, *this, isnan());
     return blendv(tmp, other, other.isnan());
   }
@@ -982,7 +1000,7 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
   template <
       typename U = T,
       std::enable_if_t<!std::is_floating_point_v<U>, int> = 0>
-  Vectorized<T> clamp_min(const Vectorized<T>& min) const {
+  Vectorized clamp_min(const Vectorized& min) const {
     return {vec_max(_vec, min._vec)};
   }
 
@@ -990,15 +1008,15 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
   template <
       typename U = T,
       std::enable_if_t<std::is_floating_point_v<U>, int> = 0>
-  Vectorized<T> clamp_min(const Vectorized<T>& min) const {
-    Vectorized<T> tmp = {vec_max(_vec, min._vec)};
+  Vectorized clamp_min(const Vectorized& min) const {
+    Vectorized tmp = {vec_max(_vec, min._vec)};
     return blendv(tmp, *this, isnan());
   }
 
   template <
       typename U = T,
       std::enable_if_t<!std::is_floating_point_v<U>, int> = 0>
-  Vectorized<T> clamp_max(const Vectorized<T>& max) const {
+  Vectorized clamp_max(const Vectorized& max) const {
     return {vec_min(_vec, max._vec)};
   }
 
@@ -1006,13 +1024,13 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
   template <
       typename U = T,
       std::enable_if_t<std::is_floating_point_v<U>, int> = 0>
-  Vectorized<T> clamp_max(const Vectorized<T>& max) const {
-    Vectorized<T> tmp = {vec_min(_vec, max._vec)};
+  Vectorized clamp_max(const Vectorized& max) const {
+    Vectorized tmp = {vec_min(_vec, max._vec)};
     return blendv(tmp, *this, isnan());
   }
 
   template <typename U = T, std::enable_if_t<std::is_same_v<U, float>, int> = 0>
-  Vectorized<T> swapped() const {
+  Vectorized swapped() const {
     auto swap_mask = GetSwapMaskFloat();
     return {vec_perm(_vec, _vec, swap_mask)};
   }
@@ -1020,7 +1038,7 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
   template <
       typename U = T,
       std::enable_if_t<std::is_same_v<U, double>, int> = 0>
-  Vectorized<T> swapped() const {
+  Vectorized swapped() const {
     auto swap_mask = GetSwapMaskDouble();
     return {vec_perm(_vec, _vec, swap_mask)};
   }
@@ -1028,20 +1046,20 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
   template <
       typename U = T,
       std::enable_if_t<std::is_floating_point_v<U>, int> = 0>
-  static Vectorized<T> mergee(Vectorized<T>& first, Vectorized<T>& second) {
+  static Vectorized mergee(Vectorized& first, Vectorized& second) {
     return {vec_mergee(first._vec, second._vec)};
   }
 
   template <
       typename U = T,
       std::enable_if_t<std::is_floating_point_v<U>, int> = 0>
-  static Vectorized<T> mergeo(Vectorized<T>& first, Vectorized<T>& second) {
+  static Vectorized mergeo(Vectorized& first, Vectorized& second) {
     return {vec_mergeo(first._vec, second._vec)};
   }
 
-  static Vectorized<T> horizontal_add_perm(
-      Vectorized<T>& first,
-      Vectorized<T>& second) {
+  static Vectorized horizontal_add_perm(
+      Vectorized& first,
+      Vectorized& second) {
     // we will simulate it differently with 6 instructions total
     // lets permute second so that we can add it getting horizontal sums
     auto first_perm = first.swapped(); // 2perm
@@ -1053,9 +1071,9 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
     return mergee(first_ret, second_ret); // 2 mergee's
   }
 
-  static Vectorized<T> horizontal_sub_perm(
-      Vectorized<T>& first,
-      Vectorized<T>& second) {
+  static Vectorized horizontal_sub_perm(
+      Vectorized& first,
+      Vectorized& second) {
     // we will simulate it differently with 6 instructions total
     // lets permute second so that we can add it getting horizontal sums
     auto first_perm = first.swapped(); // 2perm
@@ -1070,21 +1088,21 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
   template <
       typename U = T,
       std::enable_if_t<std::is_floating_point_v<U>, int> = 0>
-  Vectorized<T> mergee() const {
+  Vectorized mergee() const {
     return {vec_mergee(_vec, _vec)};
   }
 
   template <
       typename U = T,
       std::enable_if_t<std::is_floating_point_v<U>, int> = 0>
-  Vectorized<T> mergeo() const {
+  Vectorized mergeo() const {
     return {vec_mergeo(_vec, _vec)};
   }
 
   template <
       typename U = T,
       std::enable_if_t<std::is_same_v<U, uint8_t>, int> = 0>
-  Vectorized<int32_t> to_vec_float_helper() const {
+  detail::ZVectorized<int32_t, IsHeaderOnly> to_vec_float_helper() const {
     int32_t values[4] = {
         _vec[0],
         _vec[1],
@@ -1092,13 +1110,13 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
         _vec[3],
     };
 
-    return Vectorized<int32_t>{values[0], values[1], values[2], values[3]};
+    return detail::ZVectorized<int32_t, IsHeaderOnly>{values[0], values[1], values[2], values[3]};
   }
 
   template <
       typename U = T,
       std::enable_if_t<std::is_same_v<U, int32_t>, int> = 0>
-  Vectorized<uint8_t> to_vec_uint8_helper() const {
+  detail::ZVectorized<uint8_t, IsHeaderOnly> to_vec_uint8_helper() const {
     // helper function for float to uint8_t conversion
     uint8_t values[4] = {
         static_cast<uint8_t>(_vec[0]),
@@ -1107,7 +1125,7 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
         static_cast<uint8_t>(_vec[3]),
     };
 
-    return Vectorized<uint8_t>{
+    return detail::ZVectorized<uint8_t, IsHeaderOnly>{
         values[0],
         values[1],
         values[2],
@@ -1128,50 +1146,127 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented<T>()>> {
   }
 };
 
-#define ZVECTOR_OPERATORS(typex)                                   \
-  template <>                                                      \
-  Vectorized<typex> C10_ALWAYS_INLINE operator+(                   \
-      const Vectorized<typex>& a, const Vectorized<typex>& b) {    \
-    return Vectorized<typex>{a.vec() + b.vec()};                   \
-  }                                                                \
-                                                                   \
-  template <>                                                      \
-  Vectorized<typex> C10_ALWAYS_INLINE operator-(                   \
-      const Vectorized<typex>& a, const Vectorized<typex>& b) {    \
-    return Vectorized<typex>{a.vec() - b.vec()};                   \
-  }                                                                \
-                                                                   \
-  template <>                                                      \
-  Vectorized<typex> C10_ALWAYS_INLINE operator*(                   \
-      const Vectorized<typex>& a, const Vectorized<typex>& b) {    \
-    return Vectorized<typex>{a.vec() * b.vec()};                   \
-  }                                                                \
-                                                                   \
-  template <>                                                      \
-  Vectorized<typex> C10_ALWAYS_INLINE operator/(                   \
-      const Vectorized<typex>& a, const Vectorized<typex>& b) {    \
-    return Vectorized<typex>{a.vec() / b.vec()};                   \
-  }                                                                \
-                                                                   \
-  template <>                                                      \
-  Vectorized<typex> C10_ALWAYS_INLINE operator&(                   \
-      const Vectorized<typex>& a, const Vectorized<typex>& b) {    \
-    return Vectorized<typex>{                                      \
-        (typename Vectorized<typex>::vtype)(a.vecb() & b.vecb())}; \
-  }                                                                \
-                                                                   \
-  template <>                                                      \
-  Vectorized<typex> C10_ALWAYS_INLINE operator|(                   \
-      const Vectorized<typex>& a, const Vectorized<typex>& b) {    \
-    return Vectorized<typex>{                                      \
-        (typename Vectorized<typex>::vtype)(a.vecb() | b.vecb())}; \
-  }                                                                \
-                                                                   \
-  template <>                                                      \
-  Vectorized<typex> C10_ALWAYS_INLINE operator^(                   \
-      const Vectorized<typex>& a, const Vectorized<typex>& b) {    \
-    return Vectorized<typex>{                                      \
-        (typename Vectorized<typex>::vtype)(a.vecb() ^ b.vecb())}; \
+#define ZVECTOR_OPERATORS(typex)                                              \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> C10_ALWAYS_INLINE operator+(       \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a, const detail::ZVectorized<typex, IsHeaderOnly>& b) {\
+    return detail::ZVectorized<typex, IsHeaderOnly>{a.vec() + b.vec()};       \
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> C10_ALWAYS_INLINE operator+<typex>(                       \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator+<false>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> C10_ALWAYS_INLINE operator+(                              \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator+<typex>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> C10_ALWAYS_INLINE operator-(       \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a, const detail::ZVectorized<typex, IsHeaderOnly>& b) {\
+    return detail::ZVectorized<typex, IsHeaderOnly>{a.vec() - b.vec()};       \
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> C10_ALWAYS_INLINE operator-<typex>(                       \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator-<false>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> C10_ALWAYS_INLINE operator-(                              \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator-<typex>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> C10_ALWAYS_INLINE operator*(       \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a, const detail::ZVectorized<typex, IsHeaderOnly>& b) {\
+    return detail::ZVectorized<typex, IsHeaderOnly>{a.vec() * b.vec()};       \
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> C10_ALWAYS_INLINE operator*<typex>(                       \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator*<false>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> C10_ALWAYS_INLINE operator*(                              \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator*<typex>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> C10_ALWAYS_INLINE operator/(       \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a, const detail::ZVectorized<typex, IsHeaderOnly>& b) {\
+    return detail::ZVectorized<typex, IsHeaderOnly>{a.vec() / b.vec()};       \
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> C10_ALWAYS_INLINE operator/<typex>(                       \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator/<false>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> C10_ALWAYS_INLINE operator/(                              \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator/<typex>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> C10_ALWAYS_INLINE operator&(       \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a, const detail::ZVectorized<typex, IsHeaderOnly>& b) {\
+    return detail::ZVectorized<typex, IsHeaderOnly>{                          \
+        (typename detail::ZVectorized<typex, IsHeaderOnly>::vtype)(a.vecb() & b.vecb())};\
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> C10_ALWAYS_INLINE operator&<typex>(                       \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator&<false>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> C10_ALWAYS_INLINE operator&(                              \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator&<typex>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> C10_ALWAYS_INLINE operator|(       \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a, const detail::ZVectorized<typex, IsHeaderOnly>& b) {\
+    return detail::ZVectorized<typex, IsHeaderOnly>{                          \
+        (typename detail::ZVectorized<typex, IsHeaderOnly>::vtype)(a.vecb() | b.vecb())};\
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> C10_ALWAYS_INLINE operator|<typex>(                       \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator|<false>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> C10_ALWAYS_INLINE operator|(                              \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator|<typex>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> C10_ALWAYS_INLINE operator^(       \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a, const detail::ZVectorized<typex, IsHeaderOnly>& b) {\
+    return detail::ZVectorized<typex, IsHeaderOnly>{                          \
+        (typename detail::ZVectorized<typex, IsHeaderOnly>::vtype)(a.vecb() ^ b.vecb())};\
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> C10_ALWAYS_INLINE operator^<typex>(                       \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator^<false>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> C10_ALWAYS_INLINE operator^(                              \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator^<typex>(a, b);                                            \
   }
 
 ZVECTOR_OPERATORS(float)
@@ -1186,10 +1281,19 @@ ZVECTOR_OPERATORS(int64_t)
 
 #undef ZVECTOR_OPERATORS
 
-#define ZVECTOR_OPERATORS(typex)                                   \
-  template <>                                                      \
-  inline Vectorized<typex> operator~(const Vectorized<typex>& a) { \
-    return a._not();                                               \
+#define ZVECTOR_OPERATORS(typex)                                              \
+  template <bool IsHeaderOnly>                                                \
+  inline detail::ZVectorized<typex, IsHeaderOnly> operator~(const detail::ZVectorized<typex, IsHeaderOnly>& a) {\
+    return a._not();                                                          \
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  inline Vectorized<typex> operator~<typex>(const Vectorized<typex>& a) {     \
+    return operator~<false>(a);                                               \
+  }                                                                           \
+                                                                              \
+  inline Vectorized<typex> operator~(const Vectorized<typex>& a) {            \
+    return operator~<typex>(a);                                               \
   }
 
 ZVECTOR_OPERATORS(int8_t)
@@ -1203,35 +1307,94 @@ ZVECTOR_OPERATORS(int64_t)
 #undef ZVECTOR_OPERATORS
 
 #define DEFINE_MAXMIN_FUNCS(operand_type)                                     \
-  template <>                                                                 \
-  Vectorized<operand_type> inline maximum(                                    \
-      const Vectorized<operand_type>& a, const Vectorized<operand_type>& b) { \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<operand_type, IsHeaderOnly> inline maximum(             \
+      const detail::ZVectorized<operand_type, IsHeaderOnly>& a, const detail::ZVectorized<operand_type, IsHeaderOnly>& b) {\
     return a.maximum(b);                                                      \
   }                                                                           \
+                                                                              \
   template <>                                                                 \
+  Vectorized<operand_type> inline maximum<operand_type>(                      \
+      const Vectorized<operand_type>& a, const Vectorized<operand_type>& b) { \
+    return maximum<false>(a, b);                                              \
+  }                                                                           \
+                                                                              \
+  Vectorized<operand_type> inline maximum(                                    \
+      const Vectorized<operand_type>& a, const Vectorized<operand_type>& b) { \
+    return maximum<operand_type>(a, b);                                       \
+  }                                                                           \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<operand_type, IsHeaderOnly> inline minimum(             \
+      const detail::ZVectorized<operand_type, IsHeaderOnly>& a, const detail::ZVectorized<operand_type, IsHeaderOnly>& b) {\
+    return a.minimum(b);                                                      \
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<operand_type> inline minimum<operand_type>(                      \
+      const Vectorized<operand_type>& a, const Vectorized<operand_type>& b) { \
+    return minimum<false>(a, b);                                              \
+  }                                                                           \
+                                                                              \
   Vectorized<operand_type> inline minimum(                                    \
       const Vectorized<operand_type>& a, const Vectorized<operand_type>& b) { \
-    return a.minimum(b);                                                      \
+    return minimum<operand_type>(a, b);                                       \
   }
 
-#define DEFINE_CLAMP_MAXMIN_FUNCS(typex)                          \
-  DEFINE_MAXMIN_FUNCS(typex)                                      \
-  template <>                                                     \
-  Vectorized<typex> C10_ALWAYS_INLINE clamp_min(                  \
-      const Vectorized<typex>& a, const Vectorized<typex>& min) { \
-    return a.clamp_min(min);                                      \
-  }                                                               \
-  template <>                                                     \
-  Vectorized<typex> C10_ALWAYS_INLINE clamp_max(                  \
-      const Vectorized<typex>& a, const Vectorized<typex>& max) { \
-    return a.clamp_max(max);                                      \
-  }                                                               \
-  template <>                                                     \
-  Vectorized<typex> C10_ALWAYS_INLINE clamp(                      \
-      const Vectorized<typex>& a,                                 \
-      const Vectorized<typex>& min,                               \
-      const Vectorized<typex>& max) {                             \
-    return clamp_max(clamp_min(a, min), max);                     \
+#define DEFINE_CLAMP_MAXMIN_FUNCS(typex)                                      \
+  DEFINE_MAXMIN_FUNCS(typex)                                                  \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> C10_ALWAYS_INLINE clamp_min(       \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a, const detail::ZVectorized<typex, IsHeaderOnly>& min) {\
+    return a.clamp_min(min);                                                  \
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> C10_ALWAYS_INLINE clamp_min<typex>(                       \
+      const Vectorized<typex>& a, const Vectorized<typex>& min) {             \
+    return clamp_min<false>(a, min);                                          \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> C10_ALWAYS_INLINE clamp_min(                              \
+      const Vectorized<typex>& a, const Vectorized<typex>& min) {             \
+    return clamp_min<typex>(a, min);                                          \
+  }                                                                           \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> C10_ALWAYS_INLINE clamp_max(       \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a, const detail::ZVectorized<typex, IsHeaderOnly>& max) {\
+    return a.clamp_max(max);                                                  \
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> C10_ALWAYS_INLINE clamp_max<typex>(                       \
+      const Vectorized<typex>& a, const Vectorized<typex>& max) {             \
+    return clamp_max<false>(a, max);                                          \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> C10_ALWAYS_INLINE clamp_max(                              \
+      const Vectorized<typex>& a, const Vectorized<typex>& max) {             \
+    return clamp_max<typex>(a, max);                                          \
+  }                                                                           \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> C10_ALWAYS_INLINE clamp(           \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a,                      \
+      const detail::ZVectorized<typex, IsHeaderOnly>& min,                    \
+      const detail::ZVectorized<typex, IsHeaderOnly>& max) {                  \
+    return clamp_max(clamp_min(a, min), max);                                 \
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> C10_ALWAYS_INLINE clamp<typex>(                           \
+      const Vectorized<typex>& a,                                             \
+      const Vectorized<typex>& min,                                           \
+      const Vectorized<typex>& max) {                                         \
+    return clamp<false>(a, min, max);                                         \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> C10_ALWAYS_INLINE clamp(                                  \
+      const Vectorized<typex>& a,                                             \
+      const Vectorized<typex>& min,                                           \
+      const Vectorized<typex>& max) {                                         \
+    return clamp<typex>(a, min, max);                                         \
   }
 
 DEFINE_CLAMP_MAXMIN_FUNCS(int8_t)
@@ -1260,64 +1423,144 @@ inline ZSimdVect<int> vec_flt_int(const ZSimdVect<float> x) {
 #define vec_flt_int vec_signed
 #endif
 
-Vectorized<float> zvec_convert_to_float(const Vectorized<int32_t>& x) {
+template <bool IsHeaderOnly>
+detail::ZVectorized<float, IsHeaderOnly> zvec_convert_to_float(const detail::ZVectorized<int32_t, IsHeaderOnly>& x) {
   return {vec_int_flt(x.vec())};
 }
 
-Vectorized<int32_t> zvec_convert_to_int(const Vectorized<float>& x) {
+template <bool IsHeaderOnly>
+detail::ZVectorized<int32_t, IsHeaderOnly> zvec_convert_to_int(const detail::ZVectorized<float, IsHeaderOnly>& x) {
   return {vec_flt_int(x.vec())};
 }
 
-Vectorized<double> zvec_convert_to_float(const Vectorized<int64_t>& x) {
+template <bool IsHeaderOnly>
+detail::ZVectorized<double, IsHeaderOnly> zvec_convert_to_float(const detail::ZVectorized<int64_t, IsHeaderOnly>& x) {
   return {vec_double(x.vec())};
 }
 
-Vectorized<int64_t> zvec_convert_to_int(const Vectorized<double>& x) {
+template <bool IsHeaderOnly>
+detail::ZVectorized<int64_t, IsHeaderOnly> zvec_convert_to_int(const detail::ZVectorized<double, IsHeaderOnly>& x) {
   return {vec_signed(x.vec())};
 }
 
 } /* unnamed namespace */
 
-template <typename T, typename V>
-Vectorized<V> cast_zvector(const Vectorized<T>& x) {
-  using cast_type = typename Vectorized<V>::vtype;
-  return Vectorized<V>{(cast_type)x.vec()};
+template <typename T, typename V, bool IsHeaderOnly>
+detail::ZVectorized<V, IsHeaderOnly> cast_zvector(
+    const detail::ZVectorized<T, IsHeaderOnly>& x) {
+  using cast_type = typename detail::ZVectorized<V, IsHeaderOnly>::vtype;
+  return detail::ZVectorized<V, IsHeaderOnly>{(cast_type)x.vec()};
+}
+
+template <bool IsHeaderOnly>
+detail::ZVectorized<float, IsHeaderOnly> C10_ALWAYS_INLINE fmadd(
+    const detail::ZVectorized<float, IsHeaderOnly>& a,
+    const detail::ZVectorized<float, IsHeaderOnly>& b,
+    const detail::ZVectorized<float, IsHeaderOnly>& c) {
+  return detail::ZVectorized<float, IsHeaderOnly>{__builtin_s390_vfmasb(a.vec(), b.vec(), c.vec())};
 }
 
 template <>
+Vectorized<float> C10_ALWAYS_INLINE fmadd<float>(
+    const Vectorized<float>& a,
+    const Vectorized<float>& b,
+    const Vectorized<float>& c) {
+  return fmadd<false>(a, b, c);
+}
+
 Vectorized<float> C10_ALWAYS_INLINE fmadd(
     const Vectorized<float>& a,
     const Vectorized<float>& b,
     const Vectorized<float>& c) {
-  return Vectorized<float>{__builtin_s390_vfmasb(a.vec(), b.vec(), c.vec())};
+  return fmadd<float>(a, b, c);
 }
+template <bool IsHeaderOnly>
+detail::ZVectorized<double, IsHeaderOnly> C10_ALWAYS_INLINE fmadd(
+    const detail::ZVectorized<double, IsHeaderOnly>& a,
+    const detail::ZVectorized<double, IsHeaderOnly>& b,
+    const detail::ZVectorized<double, IsHeaderOnly>& c) {
+  return detail::ZVectorized<double, IsHeaderOnly>{__builtin_s390_vfmadb(a.vec(), b.vec(), c.vec())};
+}
+
 template <>
+Vectorized<double> C10_ALWAYS_INLINE fmadd<double>(
+    const Vectorized<double>& a,
+    const Vectorized<double>& b,
+    const Vectorized<double>& c) {
+  return fmadd<false>(a, b, c);
+}
+
 Vectorized<double> C10_ALWAYS_INLINE fmadd(
     const Vectorized<double>& a,
     const Vectorized<double>& b,
     const Vectorized<double>& c) {
-  return Vectorized<double>{__builtin_s390_vfmadb(a.vec(), b.vec(), c.vec())};
+  return fmadd<double>(a, b, c);
 }
+template <bool IsHeaderOnly>
+detail::ZVectorized<int16_t, IsHeaderOnly> C10_ALWAYS_INLINE fmadd(
+    const detail::ZVectorized<int16_t, IsHeaderOnly>& a,
+    const detail::ZVectorized<int16_t, IsHeaderOnly>& b,
+    const detail::ZVectorized<int16_t, IsHeaderOnly>& c) {
+  return detail::ZVectorized<int16_t, IsHeaderOnly>{a.vec() * b.vec() + c.vec()};
+}
+
 template <>
+Vectorized<int16_t> C10_ALWAYS_INLINE fmadd<int16_t>(
+    const Vectorized<int16_t>& a,
+    const Vectorized<int16_t>& b,
+    const Vectorized<int16_t>& c) {
+  return fmadd<false>(a, b, c);
+}
+
 Vectorized<int16_t> C10_ALWAYS_INLINE fmadd(
     const Vectorized<int16_t>& a,
     const Vectorized<int16_t>& b,
     const Vectorized<int16_t>& c) {
-  return Vectorized<int16_t>{a.vec() * b.vec() + c.vec()};
+  return fmadd<int16_t>(a, b, c);
 }
+template <bool IsHeaderOnly>
+detail::ZVectorized<int32_t, IsHeaderOnly> C10_ALWAYS_INLINE fmadd(
+    const detail::ZVectorized<int32_t, IsHeaderOnly>& a,
+    const detail::ZVectorized<int32_t, IsHeaderOnly>& b,
+    const detail::ZVectorized<int32_t, IsHeaderOnly>& c) {
+  return detail::ZVectorized<int32_t, IsHeaderOnly>{a.vec() * b.vec() + c.vec()};
+}
+
 template <>
+Vectorized<int32_t> C10_ALWAYS_INLINE fmadd<int32_t>(
+    const Vectorized<int32_t>& a,
+    const Vectorized<int32_t>& b,
+    const Vectorized<int32_t>& c) {
+  return fmadd<false>(a, b, c);
+}
+
 Vectorized<int32_t> C10_ALWAYS_INLINE fmadd(
     const Vectorized<int32_t>& a,
     const Vectorized<int32_t>& b,
     const Vectorized<int32_t>& c) {
-  return Vectorized<int32_t>{a.vec() * b.vec() + c.vec()};
+  return fmadd<int32_t>(a, b, c);
 }
+template <bool IsHeaderOnly>
+detail::ZVectorized<int64_t, IsHeaderOnly> C10_ALWAYS_INLINE fmadd(
+    const detail::ZVectorized<int64_t, IsHeaderOnly>& a,
+    const detail::ZVectorized<int64_t, IsHeaderOnly>& b,
+    const detail::ZVectorized<int64_t, IsHeaderOnly>& c) {
+  return detail::ZVectorized<int64_t, IsHeaderOnly>{a.vec() * b.vec() + c.vec()};
+}
+
 template <>
+Vectorized<int64_t> C10_ALWAYS_INLINE fmadd<int64_t>(
+    const Vectorized<int64_t>& a,
+    const Vectorized<int64_t>& b,
+    const Vectorized<int64_t>& c) {
+  return fmadd<false>(a, b, c);
+}
+
 Vectorized<int64_t> C10_ALWAYS_INLINE fmadd(
     const Vectorized<int64_t>& a,
     const Vectorized<int64_t>& b,
     const Vectorized<int64_t>& c) {
-  return Vectorized<int64_t>{a.vec() * b.vec() + c.vec()};
+  return fmadd<int64_t>(a, b, c);
 }
 
 template <>
@@ -1420,44 +1663,31 @@ struct pack_type<int32_t> {
 
 namespace { /* unnamed namespace */
 
-template <typename T, typename V = typename unpack_type<T>::type>
-std::pair<Vectorized<V>, Vectorized<V>> unpack(const Vectorized<T>& x) {
-  auto vec0 = vec_unpackh(x.vec());
-  auto vec1 = vec_unpackl(x.vec());
-  return {Vectorized<V>{vec0}, Vectorized<V>{vec1}};
+template <typename T, typename V = typename unpack_type<T>::type, bool IsHeaderOnly>
+std::pair<detail::ZVectorized<V, IsHeaderOnly>, detail::ZVectorized<V, IsHeaderOnly>>
+unpack(const detail::ZVectorized<T, IsHeaderOnly>& x) {
+  if constexpr (std::is_same_v<T, uint8_t> && std::is_same_v<V, int16_t>) {
+    using Vec = detail::ZVectorized<uint16_t, IsHeaderOnly>;
+    return {
+        cast_zvector<uint16_t, int16_t>(Vec{vec_unpackh(x.vec())}),
+        cast_zvector<uint16_t, int16_t>(Vec{vec_unpackl(x.vec())})};
+  } else {
+    return {
+        detail::ZVectorized<V, IsHeaderOnly>{vec_unpackh(x.vec())},
+        detail::ZVectorized<V, IsHeaderOnly>{vec_unpackl(x.vec())}};
+  }
 }
 
-C10_DIAGNOSTIC_PUSH_AND_IGNORED_IF_DEFINED("-Wunused-function")
-template <>
-std::pair<Vectorized<int16_t>, Vectorized<int16_t>> unpack<uint8_t, int16_t>(
-    const Vectorized<uint8_t>& x) {
-  using typeX = typename Vectorized<uint16_t>::vtype;
-  typeX vec0 = vec_unpackh(x.vec());
-  typeX vec1 = vec_unpackl(x.vec());
-  // auto mask = Vectorized<uint16_t>(0xFF);
-  // vec0 = vec0 & mask;
-  // vec1 = vec1 & mask;
-  // vec2 = vec2 & mask;
-  // vec3 = vec3 & mask;
-  return {
-      cast_zvector<uint16_t, int16_t>(Vectorized<uint16_t>{vec0}),
-      cast_zvector<uint16_t, int16_t>(Vectorized<uint16_t>{vec1})};
+template <typename T, typename V = typename pack_type<T>::type, bool IsHeaderOnly>
+detail::ZVectorized<V, IsHeaderOnly> pack(
+    const detail::ZVectorized<T, IsHeaderOnly>& first,
+    const detail::ZVectorized<T, IsHeaderOnly>& second) {
+  if constexpr (std::is_same_v<T, int16_t> && std::is_same_v<V, uint8_t>) {
+    return detail::ZVectorized<V, IsHeaderOnly>{vec_packsu(first.vec(), second.vec())};
+  } else {
+    return detail::ZVectorized<V, IsHeaderOnly>{vec_packs(first.vec(), second.vec())};
+  }
 }
-C10_DIAGNOSTIC_POP()
-
-template <typename T, typename V = typename pack_type<T>::type>
-Vectorized<V> pack(const Vectorized<T>& first, const Vectorized<T>& second) {
-  return Vectorized<V>{vec_packs(first.vec(), second.vec())};
-}
-
-C10_DIAGNOSTIC_PUSH_AND_IGNORED_IF_DEFINED("-Wunused-function")
-template <>
-Vectorized<uint8_t> pack(
-    const Vectorized<int16_t>& first,
-    const Vectorized<int16_t>& second) {
-  return Vectorized<uint8_t>{vec_packsu(first.vec(), second.vec())};
-}
-C10_DIAGNOSTIC_POP()
 
 } /* unnamed namespace */
 
@@ -1468,13 +1698,13 @@ struct is_vec_specialized_for<
     std::enable_if_t<is_zarch_implemented_quant<T>()>>
     : std::bool_constant<true> {};
 
-template <typename T>
-struct Vectorized<T, std::enable_if_t<is_zarch_implemented_quant<T>()>> {
+template <typename T, bool IsHeaderOnly>
+struct Vectorized<T, std::enable_if_t<is_zarch_implemented_quant<T>()>, IsHeaderOnly> {
  public:
   using value_type = typename T::underlying;
   using vtype = ZSimdVect<value_type>;
   using vmaskType = ZSimdVectBinary<value_type>;
-  using vinner_type = Vectorized<value_type>;
+  using vinner_type = detail::ZVectorized<value_type, IsHeaderOnly>;
   using size_type = int;
 
   static constexpr size_type size() {
@@ -1482,14 +1712,14 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented_quant<T>()>> {
   }
 
   static constexpr int float_num_vecs() {
-    return size() / Vectorized<float>::size();
+    return size() / detail::ZVectorized<float, IsHeaderOnly>::size();
   }
   static constexpr int int_num_vecs() {
     return float_num_vecs();
   }
-  using float_vec_return_type = std::array<Vectorized<float>, float_num_vecs()>;
+  using float_vec_return_type = std::array<detail::ZVectorized<float, IsHeaderOnly>, float_num_vecs()>;
   using int_vec_return_type =
-      std::array<Vectorized<c10::qint32>, int_num_vecs()>;
+      std::array<detail::ZVectorized<torch::headeronly::qint32, IsHeaderOnly>, int_num_vecs()>;
 
  private:
   vinner_type _vec;
@@ -1509,9 +1739,9 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented_quant<T>()>> {
   }
 
   template <typename U>
-  static Vectorized<T> C10_ALWAYS_INLINE
+  static Vectorized C10_ALWAYS_INLINE
   loadu(const U* ptr, int count = size()) {
-    return Vectorized<T>{vinner_type::loadu(ptr, count)};
+    return Vectorized{vinner_type::loadu(ptr, count)};
   }
 
   template <typename U>
@@ -1519,80 +1749,80 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented_quant<T>()>> {
     _vec.store(ptr, count);
   }
 
-  Vectorized<T> relu(Vectorized<T> zero_point) const {
-    return Vectorized<T>{_vec.maximum(zero_point._vec)};
+  Vectorized relu(Vectorized zero_point) const {
+    return Vectorized{_vec.maximum(zero_point._vec)};
   }
 
-  Vectorized<T> relu6(Vectorized<T> zero_point, Vectorized<T> q_six) const {
+  Vectorized relu6(Vectorized zero_point, Vectorized q_six) const {
     auto ret_max = _vec.maximum(zero_point._vec);
     auto ret_min = ret_max.minimum(q_six._vec);
-    return Vectorized<T>{ret_min};
+    return Vectorized{ret_min};
   }
 
   template <
       typename U = T,
-      std::enable_if_t<Vectorized<U>::float_num_vecs() == 1, int> = 0>
-  int_vec_return_type widening_subtract(Vectorized<T> b) const {
+      std::enable_if_t<detail::ZVectorized<U, IsHeaderOnly>::float_num_vecs() == 1, int> = 0>
+  int_vec_return_type widening_subtract(Vectorized b) const {
     return {*this - b};
   }
 
   template <
       typename U = T,
-      std::enable_if_t<Vectorized<U>::float_num_vecs() == 1, int> = 0>
+      std::enable_if_t<detail::ZVectorized<U, IsHeaderOnly>::float_num_vecs() == 1, int> = 0>
   float_vec_return_type dequantize(
-      Vectorized<float> scale,
-      Vectorized<float> zero_point,
-      Vectorized<float> scale_zp_premul) const {
+      detail::ZVectorized<float, IsHeaderOnly> scale,
+      detail::ZVectorized<float, IsHeaderOnly> zero_point,
+      detail::ZVectorized<float, IsHeaderOnly> scale_zp_premul) const {
     auto float_val = zvec_convert_to_float(_vec);
     return {fmadd(scale, float_val, scale_zp_premul)};
   }
 
   template <
       typename U = T,
-      std::enable_if_t<Vectorized<U>::float_num_vecs() == 1, int> = 0>
+      std::enable_if_t<detail::ZVectorized<U, IsHeaderOnly>::float_num_vecs() == 1, int> = 0>
   float_vec_return_type dequantize(
-      Vectorized<float> scale,
-      Vectorized<float> zero_point) const {
+      detail::ZVectorized<float, IsHeaderOnly> scale,
+      detail::ZVectorized<float, IsHeaderOnly> zero_point) const {
     auto float_val = zvec_convert_to_float(_vec);
     return {(float_val - zero_point) * scale};
   }
 
   template <
       typename U = T,
-      std::enable_if_t<Vectorized<U>::float_num_vecs() == 1, int> = 0>
-  static Vectorized<T> quantize(
+      std::enable_if_t<detail::ZVectorized<U, IsHeaderOnly>::float_num_vecs() == 1, int> = 0>
+  static Vectorized quantize(
       const float_vec_return_type& rhs,
       float scale,
       int32_t zero_point,
       float inverse_scale) {
-    Vectorized<float> vecf = rhs[0];
-    vecf = vecf * Vectorized<float>(inverse_scale);
-    vecf = vecf.rint() + Vectorized<float>((float)(zero_point));
+    detail::ZVectorized<float, IsHeaderOnly> vecf = rhs[0];
+    vecf = vecf * detail::ZVectorized<float, IsHeaderOnly>(inverse_scale);
+    vecf = vecf.rint() + detail::ZVectorized<float, IsHeaderOnly>((float)(zero_point));
     auto veci = zvec_convert_to_int(vecf);
 
-    return Vectorized<T>{veci};
+    return Vectorized{veci};
   }
 
   template <
       typename U = T,
-      std::enable_if_t<Vectorized<U>::int_num_vecs() == 1, int> = 0>
-  static Vectorized<T> requantize_from_int(
+      std::enable_if_t<detail::ZVectorized<U, IsHeaderOnly>::int_num_vecs() == 1, int> = 0>
+  static Vectorized requantize_from_int(
       const int_vec_return_type& inp,
       float multiplier,
       int32_t zero_point) {
-    Vectorized<T> vi = inp[0];
+    Vectorized vi = inp[0];
     auto vecf = zvec_convert_to_float(vi.vec());
-    vecf = vecf * Vectorized<float>(multiplier);
+    vecf = vecf * detail::ZVectorized<float, IsHeaderOnly>(multiplier);
     vecf = vecf.rint();
-    auto veci = zvec_convert_to_int(vecf) + Vectorized<int>(zero_point);
+    auto veci = zvec_convert_to_int(vecf) + detail::ZVectorized<int, IsHeaderOnly>(zero_point);
 
-    return Vectorized<T>{veci};
+    return Vectorized{veci};
   }
 
   template <
       typename U = T,
-      std::enable_if_t<Vectorized<U>::int_num_vecs() == 4, int> = 0>
-  int_vec_return_type widening_subtract(Vectorized<U> b) const {
+      std::enable_if_t<detail::ZVectorized<U, IsHeaderOnly>::int_num_vecs() == 4, int> = 0>
+  int_vec_return_type widening_subtract(detail::ZVectorized<U, IsHeaderOnly> b) const {
     auto ret16 = unpack(_vec);
     auto ret16B = unpack(b.vec());
     auto ret32_0 = unpack(ret16.first);
@@ -1601,19 +1831,19 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented_quant<T>()>> {
     auto ret32B_1 = unpack(ret16B.second);
 
     return {
-        Vectorized<c10::qint32>(ret32_0.first - ret32B_0.first),
-        Vectorized<c10::qint32>(ret32_0.second - ret32B_0.second),
-        Vectorized<c10::qint32>(ret32_1.first - ret32B_1.first),
-        Vectorized<c10::qint32>(ret32_1.second - ret32B_1.second)};
+        detail::ZVectorized<torch::headeronly::qint32, IsHeaderOnly>(ret32_0.first - ret32B_0.first),
+        detail::ZVectorized<torch::headeronly::qint32, IsHeaderOnly>(ret32_0.second - ret32B_0.second),
+        detail::ZVectorized<torch::headeronly::qint32, IsHeaderOnly>(ret32_1.first - ret32B_1.first),
+        detail::ZVectorized<torch::headeronly::qint32, IsHeaderOnly>(ret32_1.second - ret32B_1.second)};
   }
 
   template <
       typename U = T,
-      std::enable_if_t<Vectorized<U>::float_num_vecs() == 4, int> = 0>
+      std::enable_if_t<detail::ZVectorized<U, IsHeaderOnly>::float_num_vecs() == 4, int> = 0>
   float_vec_return_type C10_ALWAYS_INLINE dequantize(
-      Vectorized<float> scale,
-      Vectorized<float> zero_point,
-      Vectorized<float> scale_zp_premul) const {
+      detail::ZVectorized<float, IsHeaderOnly> scale,
+      detail::ZVectorized<float, IsHeaderOnly> zero_point,
+      detail::ZVectorized<float, IsHeaderOnly> scale_zp_premul) const {
     // unpacking unsigned as signed
     auto ret16 = unpack(_vec);
     auto ret32_0 = unpack(ret16.first);
@@ -1633,10 +1863,10 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented_quant<T>()>> {
 
   template <
       typename U = T,
-      std::enable_if_t<Vectorized<U>::float_num_vecs() == 4, int> = 0>
+      std::enable_if_t<detail::ZVectorized<U, IsHeaderOnly>::float_num_vecs() == 4, int> = 0>
   float_vec_return_type dequantize(
-      Vectorized<float> scale,
-      Vectorized<float> zero_point) const {
+      detail::ZVectorized<float, IsHeaderOnly> scale,
+      detail::ZVectorized<float, IsHeaderOnly> zero_point) const {
     // unpacking unsigned as signed
     auto ret16 = unpack(_vec);
     auto ret32_0 = unpack(ret16.first);
@@ -1657,14 +1887,14 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented_quant<T>()>> {
 
   template <
       typename U = T,
-      std::enable_if_t<Vectorized<U>::float_num_vecs() == 4, int> = 0>
-  static Vectorized<T> quantize(
+      std::enable_if_t<detail::ZVectorized<U, IsHeaderOnly>::float_num_vecs() == 4, int> = 0>
+  static Vectorized quantize(
       const float_vec_return_type& rhs,
       float scale,
       int32_t zero_point,
       float inverse_scale) {
-    auto vec_inverse = Vectorized<float>(inverse_scale);
-    auto vec_zero_point = Vectorized<float>((float)zero_point);
+    auto vec_inverse = detail::ZVectorized<float, IsHeaderOnly>(inverse_scale);
+    auto vec_zero_point = detail::ZVectorized<float, IsHeaderOnly>((float)zero_point);
 
     auto vecf0 = rhs[0];
     auto vecf2 = rhs[1];
@@ -1690,23 +1920,23 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented_quant<T>()>> {
     auto vecshi2 = pack(veci4, veci6);
     auto ret = pack<int16_t, typename U::underlying>(vecshi0, vecshi2);
 
-    return Vectorized<T>{ret};
+    return Vectorized{ret};
   }
 
   template <
       typename U = T,
-      std::enable_if_t<Vectorized<U>::int_num_vecs() == 4, int> = 0>
-  static Vectorized<U> requantize_from_int(
+      std::enable_if_t<detail::ZVectorized<U, IsHeaderOnly>::int_num_vecs() == 4, int> = 0>
+  static detail::ZVectorized<U, IsHeaderOnly> requantize_from_int(
       const int_vec_return_type& inp,
       float multiplier,
       int32_t zero_point) {
-    Vectorized<float> vec_multiplier = Vectorized<float>(multiplier);
-    Vectorized<int32_t> vec_zero_point = Vectorized<int32_t>(zero_point);
+    detail::ZVectorized<float, IsHeaderOnly> vec_multiplier = detail::ZVectorized<float, IsHeaderOnly>(multiplier);
+    detail::ZVectorized<int32_t, IsHeaderOnly> vec_zero_point = detail::ZVectorized<int32_t, IsHeaderOnly>(zero_point);
 
-    Vectorized<c10::qint32> vi0 = inp[0];
-    Vectorized<c10::qint32> vi1 = inp[1];
-    Vectorized<c10::qint32> vi2 = inp[2];
-    Vectorized<c10::qint32> vi3 = inp[3];
+    detail::ZVectorized<torch::headeronly::qint32, IsHeaderOnly> vi0 = inp[0];
+    detail::ZVectorized<torch::headeronly::qint32, IsHeaderOnly> vi1 = inp[1];
+    detail::ZVectorized<torch::headeronly::qint32, IsHeaderOnly> vi2 = inp[2];
+    detail::ZVectorized<torch::headeronly::qint32, IsHeaderOnly> vi3 = inp[3];
 
     auto vecf0 = zvec_convert_to_float(vi0.vec());
     auto vecf2 = zvec_convert_to_float(vi1.vec());
@@ -1741,121 +1971,198 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented_quant<T>()>> {
 
     auto ret = pack<int16_t, typename U::underlying>(vecshi0, vecshi2);
 
-    return Vectorized<U>{ret};
+    return detail::ZVectorized<U, IsHeaderOnly>{ret};
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE operator==(const Vectorized<T>& other) const {
-    return Vectorized<T>{_vec == other._vec};
+  Vectorized C10_ALWAYS_INLINE operator==(const Vectorized& other) const {
+    return Vectorized{_vec == other._vec};
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE operator!=(const Vectorized<T>& other) const {
-    return Vectorized<T>{_vec != other._vec};
+  Vectorized C10_ALWAYS_INLINE operator!=(const Vectorized& other) const {
+    return Vectorized{_vec != other._vec};
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE operator>(const Vectorized<T>& other) const {
-    return Vectorized<T>{_vec > other._vec};
+  Vectorized C10_ALWAYS_INLINE operator>(const Vectorized& other) const {
+    return Vectorized{_vec > other._vec};
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE operator>=(const Vectorized<T>& other) const {
-    return Vectorized<T>{_vec >= other._vec};
+  Vectorized C10_ALWAYS_INLINE operator>=(const Vectorized& other) const {
+    return Vectorized{_vec >= other._vec};
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE operator<(const Vectorized<T>& other) const {
-    return Vectorized<T>{_vec < other._vec};
+  Vectorized C10_ALWAYS_INLINE operator<(const Vectorized& other) const {
+    return Vectorized{_vec < other._vec};
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE operator<=(const Vectorized<T>& other) const {
-    return Vectorized<T>{_vec <= other._vec};
+  Vectorized C10_ALWAYS_INLINE operator<=(const Vectorized& other) const {
+    return Vectorized{_vec <= other._vec};
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE eq(const Vectorized<T>& other) const {
-    return Vectorized<T>{_vec.eq(other._vec)};
+  Vectorized C10_ALWAYS_INLINE eq(const Vectorized& other) const {
+    return Vectorized{_vec.eq(other._vec)};
   }
-  Vectorized<T> C10_ALWAYS_INLINE ne(const Vectorized<T>& other) const {
-    return Vectorized<T>{_vec.ne(other._vec)};
+  Vectorized C10_ALWAYS_INLINE ne(const Vectorized& other) const {
+    return Vectorized{_vec.ne(other._vec)};
   }
-  Vectorized<T> C10_ALWAYS_INLINE gt(const Vectorized<T>& other) const {
-    return Vectorized<T>{_vec.gt(other._vec)};
+  Vectorized C10_ALWAYS_INLINE gt(const Vectorized& other) const {
+    return Vectorized{_vec.gt(other._vec)};
   }
-  Vectorized<T> C10_ALWAYS_INLINE ge(const Vectorized<T>& other) const {
-    return Vectorized<T>{_vec.ge(other._vec)};
+  Vectorized C10_ALWAYS_INLINE ge(const Vectorized& other) const {
+    return Vectorized{_vec.ge(other._vec)};
   }
-  Vectorized<T> C10_ALWAYS_INLINE lt(const Vectorized<T>& other) const {
-    return Vectorized<T>{_vec.lt(other._vec)};
+  Vectorized C10_ALWAYS_INLINE lt(const Vectorized& other) const {
+    return Vectorized{_vec.lt(other._vec)};
   }
-  Vectorized<T> C10_ALWAYS_INLINE le(const Vectorized<T>& other) const {
-    return Vectorized<T>{_vec.le(other._vec)};
-  }
-
-  Vectorized<T> clamp_min(const Vectorized<T>& min) const {
-    return Vectorized<T>{_vec.clamp_min(min._vec)};
+  Vectorized C10_ALWAYS_INLINE le(const Vectorized& other) const {
+    return Vectorized{_vec.le(other._vec)};
   }
 
-  Vectorized<T> clamp_max(const Vectorized<T>& max) const {
-    return Vectorized<T>{_vec.clamp_max(max._vec)};
+  Vectorized clamp_min(const Vectorized& min) const {
+    return Vectorized{_vec.clamp_min(min._vec)};
   }
 
-  Vectorized<T> minimum(const Vectorized<T>& other) const {
-    return Vectorized<T>{_vec.minimum(other._vec)};
+  Vectorized clamp_max(const Vectorized& max) const {
+    return Vectorized{_vec.clamp_max(max._vec)};
   }
 
-  Vectorized<T> maximum(const Vectorized<T>& other) const {
-    return Vectorized<T>{_vec.maximum(other._vec)};
+  Vectorized minimum(const Vectorized& other) const {
+    return Vectorized{_vec.minimum(other._vec)};
+  }
+
+  Vectorized maximum(const Vectorized& other) const {
+    return Vectorized{_vec.maximum(other._vec)};
   }
 };
 
-#define ZVECTOR_OPERATORS(typex)                                \
-  template <>                                                   \
-  Vectorized<typex> C10_ALWAYS_INLINE operator+(                \
-      const Vectorized<typex>& a, const Vectorized<typex>& b) { \
-    return Vectorized<typex>{a.vec() + b.vec()};                \
-  }                                                             \
-                                                                \
-  template <>                                                   \
-  Vectorized<typex> C10_ALWAYS_INLINE operator-(                \
-      const Vectorized<typex>& a, const Vectorized<typex>& b) { \
-    return Vectorized<typex>{a.vec() - b.vec()};                \
-  }                                                             \
-                                                                \
-  template <>                                                   \
-  Vectorized<typex> C10_ALWAYS_INLINE operator*(                \
-      const Vectorized<typex>& a, const Vectorized<typex>& b) { \
-    return Vectorized<typex>{a.vec() * b.vec()};                \
-  }                                                             \
-                                                                \
-  template <>                                                   \
-  Vectorized<typex> C10_ALWAYS_INLINE operator/(                \
-      const Vectorized<typex>& a, const Vectorized<typex>& b) { \
-    return Vectorized<typex>{a.vec() / b.vec()};                \
-  }                                                             \
-                                                                \
-  template <>                                                   \
-  Vectorized<typex> C10_ALWAYS_INLINE operator&(                \
-      const Vectorized<typex>& a, const Vectorized<typex>& b) { \
-    return Vectorized<typex>{a.vec() & b.vec()};                \
-  }                                                             \
-                                                                \
-  template <>                                                   \
-  Vectorized<typex> C10_ALWAYS_INLINE operator|(                \
-      const Vectorized<typex>& a, const Vectorized<typex>& b) { \
-    return Vectorized<typex>{a.vec() | b.vec()};                \
-  }                                                             \
-                                                                \
-  template <>                                                   \
-  Vectorized<typex> C10_ALWAYS_INLINE operator^(                \
-      const Vectorized<typex>& a, const Vectorized<typex>& b) { \
-    return Vectorized<typex>{a.vec() ^ b.vec()};                \
+#define ZVECTOR_OPERATORS(typex)                                              \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> C10_ALWAYS_INLINE operator+(       \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a, const detail::ZVectorized<typex, IsHeaderOnly>& b) {\
+    return detail::ZVectorized<typex, IsHeaderOnly>{a.vec() + b.vec()};       \
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> C10_ALWAYS_INLINE operator+<typex>(                       \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator+<false>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> C10_ALWAYS_INLINE operator+(                              \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator+<typex>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> C10_ALWAYS_INLINE operator-(       \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a, const detail::ZVectorized<typex, IsHeaderOnly>& b) {\
+    return detail::ZVectorized<typex, IsHeaderOnly>{a.vec() - b.vec()};       \
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> C10_ALWAYS_INLINE operator-<typex>(                       \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator-<false>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> C10_ALWAYS_INLINE operator-(                              \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator-<typex>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> C10_ALWAYS_INLINE operator*(       \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a, const detail::ZVectorized<typex, IsHeaderOnly>& b) {\
+    return detail::ZVectorized<typex, IsHeaderOnly>{a.vec() * b.vec()};       \
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> C10_ALWAYS_INLINE operator*<typex>(                       \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator*<false>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> C10_ALWAYS_INLINE operator*(                              \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator*<typex>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> C10_ALWAYS_INLINE operator/(       \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a, const detail::ZVectorized<typex, IsHeaderOnly>& b) {\
+    return detail::ZVectorized<typex, IsHeaderOnly>{a.vec() / b.vec()};       \
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> C10_ALWAYS_INLINE operator/<typex>(                       \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator/<false>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> C10_ALWAYS_INLINE operator/(                              \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator/<typex>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> C10_ALWAYS_INLINE operator&(       \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a, const detail::ZVectorized<typex, IsHeaderOnly>& b) {\
+    return detail::ZVectorized<typex, IsHeaderOnly>{a.vec() & b.vec()};       \
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> C10_ALWAYS_INLINE operator&<typex>(                       \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator&<false>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> C10_ALWAYS_INLINE operator&(                              \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator&<typex>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> C10_ALWAYS_INLINE operator|(       \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a, const detail::ZVectorized<typex, IsHeaderOnly>& b) {\
+    return detail::ZVectorized<typex, IsHeaderOnly>{a.vec() | b.vec()};       \
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> C10_ALWAYS_INLINE operator|<typex>(                       \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator|<false>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> C10_ALWAYS_INLINE operator|(                              \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator|<typex>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> C10_ALWAYS_INLINE operator^(       \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a, const detail::ZVectorized<typex, IsHeaderOnly>& b) {\
+    return detail::ZVectorized<typex, IsHeaderOnly>{a.vec() ^ b.vec()};       \
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> C10_ALWAYS_INLINE operator^<typex>(                       \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator^<false>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> C10_ALWAYS_INLINE operator^(                              \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator^<typex>(a, b);                                            \
   }
 
-ZVECTOR_OPERATORS(c10::qint32)
-ZVECTOR_OPERATORS(c10::qint8)
-ZVECTOR_OPERATORS(c10::quint8)
+ZVECTOR_OPERATORS(torch::headeronly::qint32)
+ZVECTOR_OPERATORS(torch::headeronly::qint8)
+ZVECTOR_OPERATORS(torch::headeronly::quint8)
 
 #undef ZVECTOR_OPERATORS
 
-DEFINE_CLAMP_MAXMIN_FUNCS(c10::quint8)
-DEFINE_CLAMP_MAXMIN_FUNCS(c10::qint8)
-DEFINE_CLAMP_MAXMIN_FUNCS(c10::qint32)
+DEFINE_CLAMP_MAXMIN_FUNCS(torch::headeronly::quint8)
+DEFINE_CLAMP_MAXMIN_FUNCS(torch::headeronly::qint8)
+DEFINE_CLAMP_MAXMIN_FUNCS(torch::headeronly::qint32)
 
 template <typename U = float>
 constexpr auto real_mask() {
@@ -1943,14 +2250,14 @@ struct is_vec_specialized_for<
     std::enable_if_t<is_zarch_implemented_complex<T>()>>
     : std::bool_constant<true> {};
 
-template <typename T>
-struct Vectorized<T, std::enable_if_t<is_zarch_implemented_complex<T>()>> {
+template <typename T, bool IsHeaderOnly>
+struct Vectorized<T, std::enable_if_t<is_zarch_implemented_complex<T>()>, IsHeaderOnly> {
  public:
   using underline_type = decltype(std::declval<T>().imag());
   using value_type = T;
   using vtype = ZSimdVect<underline_type>;
   using vmaskType = ZSimdVectBinary<underline_type>;
-  using vinner_type = Vectorized<underline_type>;
+  using vinner_type = detail::ZVectorized<underline_type, IsHeaderOnly>;
   using size_type = int;
 
   static constexpr size_type size() {
@@ -1973,7 +2280,7 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented_complex<T>()>> {
       : _vec{s1.real(), s1.imag(), s2.real(), s2.imag()} {}
 
   template <typename U = T, std::enable_if_t<(sizeof(U) == 8), int> = 0>
-  C10_ALWAYS_INLINE Vectorized(T s) : Vectorized<T>(s, s) {}
+  C10_ALWAYS_INLINE Vectorized(T s) : Vectorized(s, s) {}
 
   C10_ALWAYS_INLINE operator vtype() const {
     return _vec;
@@ -1988,9 +2295,9 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented_complex<T>()>> {
   }
 
   template <typename U>
-  static Vectorized<T> C10_ALWAYS_INLINE
+  static Vectorized C10_ALWAYS_INLINE
   loadu(const U* ptr, int count = size()) {
-    return Vectorized<T>{vinner_type::loadu(ptr, 2 * count)};
+    return Vectorized{vinner_type::loadu(ptr, 2 * count)};
   }
 
   template <typename U>
@@ -1998,50 +2305,50 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented_complex<T>()>> {
     return _vec.store(ptr, 2 * count);
   }
 
-  static Vectorized<T> blendv(
-      const Vectorized<T>& a,
-      const Vectorized<T>& b,
-      const Vectorized<T>& mask) {
+  static Vectorized blendv(
+      const Vectorized& a,
+      const Vectorized& b,
+      const Vectorized& mask) {
     // convert std::complex<V> index mask to V index mask: xy -> xxyy
     vinner_type vmask = mask.vec();
     auto mask_complex = vinner_type(vec_mergeh(vmask.vec(), vmask.vec()));
-    return Vectorized<T>{vinner_type::blendv(a.vec(), b.vec(), mask_complex)};
+    return Vectorized{vinner_type::blendv(a.vec(), b.vec(), mask_complex)};
   }
 
   template <int64_t mask>
   static auto C10_ALWAYS_INLINE
-  blend(const Vectorized<T>& a, const Vectorized<T>& b) {
+  blend(const Vectorized& a, const Vectorized& b) {
     constexpr int mask_complex = maskForComplex<sizeof(T)>(mask);
-    return Vectorized<T>{
+    return Vectorized{
         vinner_type::template blend<mask_complex>(a.vec(), b.vec())};
   }
 
   template <typename step_t, typename U = T>
-  static std::enable_if_t<sizeof(U) == 16, Vectorized<T>> arange(
+  static std::enable_if_t<sizeof(U) == 16, Vectorized> arange(
       T base = 0,
       step_t step = static_cast<step_t>(1)) {
-    return Vectorized<T>(base);
+    return Vectorized(base);
   }
 
   template <typename step_t, typename U = T>
-  static std::enable_if_t<sizeof(U) == 8, Vectorized<T>> arange(
+  static std::enable_if_t<sizeof(U) == 8, Vectorized> arange(
       T base = 0,
       step_t step = static_cast<step_t>(1)) {
-    return Vectorized<T>(base, base + step);
+    return Vectorized(base, base + step);
   }
 
   template <int16_t Z, int16_t C>
-  static inline std::enable_if_t<(Z >= C), Vectorized<T>> set_inner(
-      const Vectorized<T>& a,
-      const Vectorized<T>& b,
+  static inline std::enable_if_t<(Z >= C), Vectorized> set_inner(
+      const Vectorized& a,
+      const Vectorized& b,
       size_t count) {
     return b;
   }
 
   template <int16_t Z, int16_t C>
-  static inline std::enable_if_t<(Z < C), Vectorized<T>> set_inner(
-      const Vectorized<T>& a,
-      const Vectorized<T>& b,
+  static inline std::enable_if_t<(Z < C), Vectorized> set_inner(
+      const Vectorized& a,
+      const Vectorized& b,
       size_t count) {
     if (count == Z)
       return blend<allbitset(Z)>(a, b);
@@ -2049,9 +2356,9 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented_complex<T>()>> {
       return set_inner<Z + 1, C>(a, b, count);
   }
 
-  static Vectorized<T> set(
-      const Vectorized<T>& a,
-      const Vectorized<T>& b,
+  static Vectorized set(
+      const Vectorized& a,
+      const Vectorized& b,
       size_t count = size()) {
     if (count == 0)
       return a;
@@ -2063,68 +2370,68 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented_complex<T>()>> {
 
   template <
       typename U = T,
-      std::enable_if_t<std::is_same<U, c10::complex<float>>::value, int> = 0>
-  Vectorized<T> mapOrdinary(T (*const f)(const T&)) const {
+      std::enable_if_t<std::is_same<U, torch::headeronly::complex<float>>::value, int> = 0>
+  Vectorized mapOrdinary(T (*const f)(const T&)) const {
     auto v0 = _vec.vec();
-    return Vectorized<T>{f(T(v0[0], v0[1])), f(T(v0[2], v0[3]))};
+    return Vectorized{f(T(v0[0], v0[1])), f(T(v0[2], v0[3]))};
   }
 
   template <
       typename U = T,
-      std::enable_if_t<std::is_same<U, c10::complex<double>>::value, int> = 0>
-  Vectorized<U> mapOrdinary(T (*const f)(const T&)) const {
+      std::enable_if_t<std::is_same<U, torch::headeronly::complex<double>>::value, int> = 0>
+  detail::ZVectorized<U, IsHeaderOnly> mapOrdinary(T (*const f)(const T&)) const {
     auto v0 = _vec.vec();
-    return Vectorized<T>{f(T(v0[0], v0[1]))};
+    return Vectorized{f(T(v0[0], v0[1]))};
   }
 
   template <
       typename U = T,
-      std::enable_if_t<std::is_same<U, c10::complex<float>>::value, int> = 0>
-  Vectorized<T> mapOrdinary(T (*const f)(T)) const {
+      std::enable_if_t<std::is_same<U, torch::headeronly::complex<float>>::value, int> = 0>
+  Vectorized mapOrdinary(T (*const f)(T)) const {
     auto v0 = _vec.vec();
-    return Vectorized<T>{f(T(v0[0], v0[1])), f(T(v0[2], v0[3]))};
+    return Vectorized{f(T(v0[0], v0[1])), f(T(v0[2], v0[3]))};
   }
 
   template <
       typename U = T,
-      std::enable_if_t<std::is_same<U, c10::complex<double>>::value, int> = 0>
-  Vectorized<T> mapOrdinary(T (*const f)(T)) const {
+      std::enable_if_t<std::is_same<U, torch::headeronly::complex<double>>::value, int> = 0>
+  Vectorized mapOrdinary(T (*const f)(T)) const {
     auto v0 = _vec.vec();
-    return Vectorized<T>{f(T(v0[0], v0[1]))};
+    return Vectorized{f(T(v0[0], v0[1]))};
   }
 
   template <
       typename U = T,
-      std::enable_if_t<std::is_same<U, c10::complex<float>>::value, int> = 0>
-  inline Vectorized<T> mapOrdinary(
+      std::enable_if_t<std::is_same<U, torch::headeronly::complex<float>>::value, int> = 0>
+  inline Vectorized mapOrdinary(
       T (*const f)(const T&, const T&),
-      const Vectorized<T>& b) const {
+      const Vectorized& b) const {
     auto v0 = _vec.vec();
     auto bvec = b.vec();
     auto b0 = bvec.vec();
     T a00 = f(T(v0[0], v0[1]), T(b0[0], b0[1]));
     T a01 = f(T(v0[2], v0[3]), T(b0[2], b0[3]));
-    return Vectorized<T>{a00, a01};
+    return Vectorized{a00, a01};
   }
 
   template <
       typename U = T,
-      std::enable_if_t<std::is_same<U, c10::complex<double>>::value, int> = 0>
-  inline Vectorized<T> mapOrdinary(
+      std::enable_if_t<std::is_same<U, torch::headeronly::complex<double>>::value, int> = 0>
+  inline Vectorized mapOrdinary(
       T (*const f)(const T&, const T&),
-      const Vectorized<T>& b) const {
+      const Vectorized& b) const {
     auto v0 = _vec.vec();
     auto bvec = b.vec();
     auto b0 = bvec.vec();
     U a00 = f(U(v0[0], v0[1]), U(b0[0], b0[1]));
-    return Vectorized<T>{a00};
+    return Vectorized{a00};
   }
 
   template <
       typename U = T,
-      std::enable_if_t<std::is_same<U, c10::complex<float>>::value, int> = 0>
-  static typename Vectorized<T>::vinner_type real_neg(
-      const typename Vectorized<T>::vinner_type& a) {
+      std::enable_if_t<std::is_same<U, torch::headeronly::complex<float>>::value, int> = 0>
+  static typename Vectorized::vinner_type real_neg(
+      const typename Vectorized::vinner_type& a) {
     const auto swap_mask = ZSimdVectBinary<uint8_t>{
         0, 1, 2, 3, 20, 21, 22, 23, 8, 9, 10, 11, 28, 29, 30, 31};
 
@@ -2135,44 +2442,44 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented_complex<T>()>> {
 
   template <
       typename U = T,
-      std::enable_if_t<std::is_same<U, c10::complex<double>>::value, int> = 0>
-  static typename Vectorized<T>::vinner_type real_neg(
-      const typename Vectorized<T>::vinner_type& a) {
+      std::enable_if_t<std::is_same<U, torch::headeronly::complex<double>>::value, int> = 0>
+  static typename Vectorized::vinner_type real_neg(
+      const typename Vectorized::vinner_type& a) {
     auto a_neg = a.neg();
     vtype v0 = {a_neg.vec()[0], a.vec()[1]};
     return {v0};
   }
 
-  Vectorized<T> angle2_() const {
+  Vectorized angle2_() const {
     auto b_a = _vec.swapped(); // b        a
-    return Vectorized<T>{_vec.atan2(b_a).swapped()};
+    return Vectorized{_vec.atan2(b_a).swapped()};
   }
 
-  Vectorized<T> angle() const {
+  Vectorized angle() const {
     return angle2_().real();
   }
 
-  Vectorized<T> atan() const {
+  Vectorized atan() const {
     // TODO: The vectorized implementation requires special handling for the
     // case where real number/imag number is 0/Inf/NaN.
 #if 0
     // atan(x) = i/2 * ln((i + z)/(i - z))
-    auto ione = Vectorized<T>{vinner_type(image_one<underline_type>())};
+    auto ione = Vectorized{vinner_type(image_one<underline_type>())};
     auto sum = ione + *this;
     auto sub = ione - *this;
     auto ln = (sum / sub).log(); // ln((i + z)/(i - z))
     return ln *
-        Vectorized<T>{vinner_type(image_half<underline_type>())}; // i/2*ln()
+        Vectorized{vinner_type(image_half<underline_type>())}; // i/2*ln()
 #else
     return mapOrdinary(std::atan);
 #endif
   }
 
-  Vectorized<T> atanh() const {
+  Vectorized atanh() const {
     return mapOrdinary(std::atanh);
   }
 
-  Vectorized<T> asin() const {
+  Vectorized asin() const {
     // TODO: The vectorized implementation requires special handling for the
     // case where real number/imag number is 0/Inf/NaN.
     // asin(x)
@@ -2191,91 +2498,91 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented_complex<T>()>> {
     constexpr int blend_mask =
         blend_choice<T>(); // 0x0A for complex<double> , 0xAA for complex<float>
     vinner_type blendx = vinner_type::template blend<blend_mask>(re, im);
-    auto root = Vectorized<T>(blendx).sqrt();
-    auto ln = Vectorized<T>(Vectorized<T>(b_a) + root).log();
-    return Vectorized<T>(ln.vec().swapped()).conj();
+    auto root = Vectorized(blendx).sqrt();
+    auto ln = Vectorized(Vectorized(b_a) + root).log();
+    return Vectorized(ln.vec().swapped()).conj();
 #else
     return mapOrdinary(std::asin);
 #endif
   }
 
-  Vectorized<T> acos() const {
+  Vectorized acos() const {
     // acos(x) = pi/2 - asin(x)
-    return Vectorized<T>(vinner_type(pi_half<underline_type>())) - asin();
+    return Vectorized(vinner_type(pi_half<underline_type>())) - asin();
   }
 
-  Vectorized<T> sin() const {
+  Vectorized sin() const {
     return mapOrdinary(std::sin);
   }
-  Vectorized<T> sinh() const {
+  Vectorized sinh() const {
     return mapOrdinary(std::sinh);
   }
-  Vectorized<T> cos() const {
+  Vectorized cos() const {
     return mapOrdinary(std::cos);
   }
-  Vectorized<T> cosh() const {
+  Vectorized cosh() const {
     return mapOrdinary(std::cosh);
   }
-  Vectorized<T> ceil() const {
-    return Vectorized<T>{_vec.ceil()};
+  Vectorized ceil() const {
+    return Vectorized{_vec.ceil()};
   }
-  Vectorized<T> floor() const {
-    return Vectorized<T>{_vec.floor()};
+  Vectorized floor() const {
+    return Vectorized{_vec.floor()};
   }
-  Vectorized<T> neg() const {
-    return Vectorized<T>(_vec.neg());
+  Vectorized neg() const {
+    return Vectorized(_vec.neg());
   }
-  Vectorized<T> round() const {
-    return Vectorized<T>{_vec.round()};
+  Vectorized round() const {
+    return Vectorized{_vec.round()};
   }
-  Vectorized<T> tan() const {
+  Vectorized tan() const {
     return mapOrdinary(std::tan);
   }
-  Vectorized<T> tanh() const {
+  Vectorized tanh() const {
     return mapOrdinary(std::tanh);
   }
-  Vectorized<T> trunc() const {
-    return Vectorized<T>{_vec.trunc()};
+  Vectorized trunc() const {
+    return Vectorized{_vec.trunc()};
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE operator==(const Vectorized<T>& other) const {
-    return Vectorized<T>{_vec == other._vec};
+  Vectorized C10_ALWAYS_INLINE operator==(const Vectorized& other) const {
+    return Vectorized{_vec == other._vec};
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE operator!=(const Vectorized<T>& other) const {
-    return Vectorized<T>{_vec != other._vec};
+  Vectorized C10_ALWAYS_INLINE operator!=(const Vectorized& other) const {
+    return Vectorized{_vec != other._vec};
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE eq(const Vectorized<T>& other) const {
+  Vectorized C10_ALWAYS_INLINE eq(const Vectorized& other) const {
     auto eq = _vec.eq(other._vec); // compares real and imag individually
     // If both real numbers and imag numbers are equal, then the complex numbers
     // are equal
     auto real = eq & vinner_type(real_mask<underline_type>());
     auto imag = (eq & vinner_type(image_mask<underline_type>())).swapped();
-    return Vectorized<T>{real & imag};
+    return Vectorized{real & imag};
   }
-  Vectorized<T> C10_ALWAYS_INLINE ne(const Vectorized<T>& other) const {
+  Vectorized C10_ALWAYS_INLINE ne(const Vectorized& other) const {
     auto ne = _vec.ne(other._vec); // compares real and imag individually
     // If either real numbers or imag numbers are not equal, then the complex
     // numbers are not equal
     auto real = ne & vinner_type(real_mask<underline_type>());
     auto imag = (ne & vinner_type(image_mask<underline_type>())).swapped();
-    return Vectorized<T>{real | imag};
+    return Vectorized{real | imag};
   }
 
-  Vectorized<T> real() const {
-    return Vectorized<T>(_vec & vinner_type(real_mask<underline_type>()));
+  Vectorized real() const {
+    return Vectorized(_vec & vinner_type(real_mask<underline_type>()));
   }
-  Vectorized<T> imag_() const {
-    return Vectorized<T>(_vec & vinner_type(image_mask<underline_type>()));
+  Vectorized imag_() const {
+    return Vectorized(_vec & vinner_type(image_mask<underline_type>()));
   }
-  Vectorized<T> imag() const {
-    return Vectorized<T>{
+  Vectorized imag() const {
+    return Vectorized{
         (_vec & vinner_type(image_mask<underline_type>())).swapped()};
   }
 
-  Vectorized<T> conj() const {
-    return Vectorized<T>(_vec ^ vinner_type(isign_mask<underline_type>()));
+  Vectorized conj() const {
+    return Vectorized(_vec ^ vinner_type(isign_mask<underline_type>()));
   }
 
   vinner_type abs_2_() const {
@@ -2288,54 +2595,54 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented_complex<T>()>> {
     return T(std::abs(value));
   }
 
-  Vectorized<T> abs() const {
+  Vectorized abs() const {
     return mapOrdinary(abs_helper);
   }
 
-  Vectorized<T> exp() const {
+  Vectorized exp() const {
     return mapOrdinary(std::exp);
   }
 
-  Vectorized<T> exp2() const {
-    return mapOrdinary(exp2_impl);
+  Vectorized exp2() const {
+    return mapOrdinary(torch::headeronly::exp2_impl);
   }
 
-  Vectorized<T> expm1() const {
+  Vectorized expm1() const {
     return mapOrdinary(std::expm1);
   }
 
-  Vectorized<T> log() const {
+  Vectorized log() const {
     return mapOrdinary(std::log);
   }
 
-  Vectorized<T> log2() const {
+  Vectorized log2() const {
     // log2eB_inv
     auto ret = log();
-    return Vectorized<T>{ret._vec * vinner_type(log2e_inv<underline_type>())};
+    return Vectorized{ret._vec * vinner_type(log2e_inv<underline_type>())};
   }
 
-  Vectorized<T> log10() const {
+  Vectorized log10() const {
     auto ret = log();
-    return Vectorized<T>{ret._vec * vinner_type(log10e_inv<underline_type>())};
+    return Vectorized{ret._vec * vinner_type(log10e_inv<underline_type>())};
   }
 
-  Vectorized<T> log1p() const {
+  Vectorized log1p() const {
     return mapOrdinary(std::log1p);
   }
 
-  Vectorized<T> sgn() const {
-    return mapOrdinary(at::native::sgn_impl);
+  Vectorized sgn() const {
+    return mapOrdinary(torch::headeronly::native::sgn_impl);
   }
 
-  Vectorized<T> pow(const Vectorized<T>& exp) const {
+  Vectorized pow(const Vectorized& exp) const {
     return mapOrdinary(std::pow, exp);
   }
 
-  Vectorized<T> sqrt() const {
+  Vectorized sqrt() const {
     return mapOrdinary(std::sqrt);
   }
 
-  Vectorized<T> reciprocal() const {
+  Vectorized reciprocal() const {
     // TODO: The vectorized implementation requires special handling for the
     // case where real number/imag number is 0/Inf/NaN.
 #if 0
@@ -2344,182 +2651,259 @@ struct Vectorized<T, std::enable_if_t<is_zarch_implemented_complex<T>()>> {
     // im = (bc - ad)/abs_2() = d/abs_2()
     vinner_type c_d = _vec ^ vinner_type(isign_mask<underline_type>());
     vinner_type abs = abs_2_();
-    return Vectorized<T>{c_d / abs};
+    return Vectorized{c_d / abs};
 #else
     __at_align__ T tmp[size()];
     store(tmp);
-    for (const auto i : c10::irange(size())) {
+    for (const auto i : torch::headeronly::irange(size())) {
       tmp[i] = T(1) / tmp[i];
     }
     return loadu(tmp);
 #endif
   }
 
-  Vectorized<T> rsqrt() const {
+  Vectorized rsqrt() const {
     return sqrt().reciprocal();
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE operator<(const Vectorized<T>& other) const {
-    TORCH_CHECK(false, "not supported for complex numbers");
+  Vectorized C10_ALWAYS_INLINE operator<(const Vectorized& other) const {
+    detail::zarch_complex_ordering_error<IsHeaderOnly>();
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE operator<=(const Vectorized<T>& other) const {
-    TORCH_CHECK(false, "not supported for complex numbers");
+  Vectorized C10_ALWAYS_INLINE operator<=(const Vectorized& other) const {
+    detail::zarch_complex_ordering_error<IsHeaderOnly>();
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE operator>(const Vectorized<T>& other) const {
-    TORCH_CHECK(false, "not supported for complex numbers");
+  Vectorized C10_ALWAYS_INLINE operator>(const Vectorized& other) const {
+    detail::zarch_complex_ordering_error<IsHeaderOnly>();
   }
 
-  Vectorized<T> C10_ALWAYS_INLINE operator>=(const Vectorized<T>& other) const {
-    TORCH_CHECK(false, "not supported for complex numbers");
+  Vectorized C10_ALWAYS_INLINE operator>=(const Vectorized& other) const {
+    detail::zarch_complex_ordering_error<IsHeaderOnly>();
   }
 
-  Vectorized<T> lt(const Vectorized<T>& other) const {
-    TORCH_CHECK(false, "not supported for complex numbers");
+  Vectorized lt(const Vectorized& other) const {
+    detail::zarch_complex_ordering_error<IsHeaderOnly>();
   }
 
-  Vectorized<T> le(const Vectorized<T>& other) const {
-    TORCH_CHECK(false, "not supported for complex numbers");
+  Vectorized le(const Vectorized& other) const {
+    detail::zarch_complex_ordering_error<IsHeaderOnly>();
   }
 
-  Vectorized<T> gt(const Vectorized<T>& other) const {
-    TORCH_CHECK(false, "not supported for complex numbers");
+  Vectorized gt(const Vectorized& other) const {
+    detail::zarch_complex_ordering_error<IsHeaderOnly>();
   }
 
-  Vectorized<T> ge(const Vectorized<T>& other) const {
-    TORCH_CHECK(false, "not supported for complex numbers");
+  Vectorized ge(const Vectorized& other) const {
+    detail::zarch_complex_ordering_error<IsHeaderOnly>();
   }
 };
 
-#define ZVECTOR_OPERATORS(typex)                                            \
-  template <>                                                               \
-  Vectorized<typex> C10_ALWAYS_INLINE operator+(                            \
-      const Vectorized<typex>& a, const Vectorized<typex>& b) {             \
-    return Vectorized<typex>{a.vec() + b.vec()};                            \
-  }                                                                         \
-                                                                            \
-  template <>                                                               \
-  Vectorized<typex> C10_ALWAYS_INLINE operator-(                            \
-      const Vectorized<typex>& a, const Vectorized<typex>& b) {             \
-    return Vectorized<typex>{a.vec() - b.vec()};                            \
-  }                                                                         \
-                                                                            \
-  template <>                                                               \
-  Vectorized<typex> inline operator*(                                       \
-      const Vectorized<typex>& a, const Vectorized<typex>& b) {             \
-    /* (a + bi)  * (c + di) = (ac - bd) + (ad + bc)i */                     \
-    typename Vectorized<typex>::vinner_type bv = b.vec();                   \
-                                                                            \
-    /* this is more z arch friendly than simulating horizontal from x86 */  \
-    typename Vectorized<typex>::vinner_type vi = bv.mergeo();               \
-    typename Vectorized<typex>::vinner_type vr = bv.mergee();               \
-    vi = vi ^                                                               \
-        typename Vectorized<typex>::vinner_type(                            \
-             rsign_mask<typename Vectorized<typex>::underline_type>());     \
-    typename Vectorized<typex>::vinner_type ret = a.vec() * vr;             \
-    typename Vectorized<typex>::vinner_type vx_swapped = a.vec().swapped(); \
-    ret = fmadd(vx_swapped, vi, ret);                                       \
-                                                                            \
-    return Vectorized<typex>{ret};                                          \
-  }                                                                         \
-                                                                            \
-  template <>                                                               \
-  Vectorized<typex> inline operator/(                                       \
-      const Vectorized<typex>& a, const Vectorized<typex>& b) {             \
-    /* TODO: The vectorized implementation requires special handling for    \
-       the case where real number/imag number is 0/Inf/NaN. */              \
-    __at_align__ typex tmp1[Vectorized<typex>::size()];                     \
-    __at_align__ typex tmp2[Vectorized<typex>::size()];                     \
-    __at_align__ typex out[Vectorized<typex>::size()];                      \
-    a.store(tmp1);                                                          \
-    b.store(tmp2);                                                          \
-    for (const auto i : c10::irange(Vectorized<typex>::size())) {           \
-      out[i] = tmp1[i] / tmp2[i];                                           \
-    }                                                                       \
-    return Vectorized<typex>::loadu(out);                                   \
-  }                                                                         \
-                                                                            \
-  template <>                                                               \
-  Vectorized<typex> C10_ALWAYS_INLINE operator&(                            \
-      const Vectorized<typex>& a, const Vectorized<typex>& b) {             \
-    return Vectorized<typex>{a.vec() & b.vec()};                            \
-  }                                                                         \
-                                                                            \
-  template <>                                                               \
-  Vectorized<typex> C10_ALWAYS_INLINE operator|(                            \
-      const Vectorized<typex>& a, const Vectorized<typex>& b) {             \
-    return Vectorized<typex>{a.vec() | b.vec()};                            \
-  }                                                                         \
-                                                                            \
-  template <>                                                               \
-  Vectorized<typex> C10_ALWAYS_INLINE operator^(                            \
-      const Vectorized<typex>& a, const Vectorized<typex>& b) {             \
-    return Vectorized<typex>{a.vec() ^ b.vec()};                            \
+#define ZVECTOR_OPERATORS(typex)                                              \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> C10_ALWAYS_INLINE operator+(       \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a, const detail::ZVectorized<typex, IsHeaderOnly>& b) {\
+    return detail::ZVectorized<typex, IsHeaderOnly>{a.vec() + b.vec()};       \
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> C10_ALWAYS_INLINE operator+<typex>(                       \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator+<false>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> C10_ALWAYS_INLINE operator+(                              \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator+<typex>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> C10_ALWAYS_INLINE operator-(       \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a, const detail::ZVectorized<typex, IsHeaderOnly>& b) {\
+    return detail::ZVectorized<typex, IsHeaderOnly>{a.vec() - b.vec()};       \
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> C10_ALWAYS_INLINE operator-<typex>(                       \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator-<false>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> C10_ALWAYS_INLINE operator-(                              \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator-<typex>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> inline operator*(                  \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a, const detail::ZVectorized<typex, IsHeaderOnly>& b) {\
+    /* (a + bi)  * (c + di) = (ac - bd) + (ad + bc)i */                       \
+    typename detail::ZVectorized<typex, IsHeaderOnly>::vinner_type bv = b.vec();\
+                                                                              \
+    /* this is more z arch friendly than simulating horizontal from x86 */    \
+    typename detail::ZVectorized<typex, IsHeaderOnly>::vinner_type vi = bv.mergeo();\
+    typename detail::ZVectorized<typex, IsHeaderOnly>::vinner_type vr = bv.mergee();\
+    vi = vi ^                                                                 \
+        typename detail::ZVectorized<typex, IsHeaderOnly>::vinner_type(       \
+             rsign_mask<typename detail::ZVectorized<typex, IsHeaderOnly>::underline_type>());\
+    typename detail::ZVectorized<typex, IsHeaderOnly>::vinner_type ret = a.vec() * vr;\
+    typename detail::ZVectorized<typex, IsHeaderOnly>::vinner_type vx_swapped = a.vec().swapped();\
+    ret = fmadd(vx_swapped, vi, ret);                                         \
+                                                                              \
+    return detail::ZVectorized<typex, IsHeaderOnly>{ret};                     \
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> inline operator*<typex>(                                  \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator*<false>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> inline operator*(                                         \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator*<typex>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> inline operator/(                  \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a, const detail::ZVectorized<typex, IsHeaderOnly>& b) {\
+    /* TODO: The vectorized implementation requires special handling for      \
+       the case where real number/imag number is 0/Inf/NaN. */                \
+    __at_align__ typex tmp1[detail::ZVectorized<typex, IsHeaderOnly>::size()];\
+    __at_align__ typex tmp2[detail::ZVectorized<typex, IsHeaderOnly>::size()];\
+    __at_align__ typex out[detail::ZVectorized<typex, IsHeaderOnly>::size()]; \
+    a.store(tmp1);                                                            \
+    b.store(tmp2);                                                            \
+    for (const auto i : torch::headeronly::irange(detail::ZVectorized<typex, IsHeaderOnly>::size())) {\
+      out[i] = tmp1[i] / tmp2[i];                                             \
+    }                                                                         \
+    return detail::ZVectorized<typex, IsHeaderOnly>::loadu(out);              \
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> inline operator/<typex>(                                  \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator/<false>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> inline operator/(                                         \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator/<typex>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> C10_ALWAYS_INLINE operator&(       \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a, const detail::ZVectorized<typex, IsHeaderOnly>& b) {\
+    return detail::ZVectorized<typex, IsHeaderOnly>{a.vec() & b.vec()};       \
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> C10_ALWAYS_INLINE operator&<typex>(                       \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator&<false>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> C10_ALWAYS_INLINE operator&(                              \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator&<typex>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> C10_ALWAYS_INLINE operator|(       \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a, const detail::ZVectorized<typex, IsHeaderOnly>& b) {\
+    return detail::ZVectorized<typex, IsHeaderOnly>{a.vec() | b.vec()};       \
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> C10_ALWAYS_INLINE operator|<typex>(                       \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator|<false>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> C10_ALWAYS_INLINE operator|(                              \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator|<typex>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  template <bool IsHeaderOnly>                                                \
+  detail::ZVectorized<typex, IsHeaderOnly> C10_ALWAYS_INLINE operator^(       \
+      const detail::ZVectorized<typex, IsHeaderOnly>& a, const detail::ZVectorized<typex, IsHeaderOnly>& b) {\
+    return detail::ZVectorized<typex, IsHeaderOnly>{a.vec() ^ b.vec()};       \
+  }                                                                           \
+                                                                              \
+  template <>                                                                 \
+  Vectorized<typex> C10_ALWAYS_INLINE operator^<typex>(                       \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator^<false>(a, b);                                            \
+  }                                                                           \
+                                                                              \
+  Vectorized<typex> C10_ALWAYS_INLINE operator^(                              \
+      const Vectorized<typex>& a, const Vectorized<typex>& b) {               \
+    return operator^<typex>(a, b);                                            \
   }
 
-ZVECTOR_OPERATORS(c10::complex<float>)
-ZVECTOR_OPERATORS(c10::complex<double>)
+ZVECTOR_OPERATORS(torch::headeronly::complex<float>)
+ZVECTOR_OPERATORS(torch::headeronly::complex<double>)
 
 #undef ZVECTOR_OPERATORS
 
-template <typename T, std::enable_if_t<(sizeof(T) == 8), int> = 0>
-std::pair<Vectorized<T>, Vectorized<T>> inline inner_interleave2(
-    const Vectorized<T>& a,
-    const Vectorized<T>& b) {
+template <typename T, bool IsHeaderOnly, std::enable_if_t<(sizeof(T) == 8), int> = 0>
+std::pair<detail::ZVectorized<T, IsHeaderOnly>, detail::ZVectorized<T, IsHeaderOnly>> inline inner_interleave2(
+    const detail::ZVectorized<T, IsHeaderOnly>& a,
+    const detail::ZVectorized<T, IsHeaderOnly>& b) {
   // inputs:
   //   a      = {a0, a1}
   //   b      = {b0, b1}
-  using vtype = typename Vectorized<T>::vtype;
+  using vtype = typename detail::ZVectorized<T, IsHeaderOnly>::vtype;
   vtype ab00 = {a[0], b[0]};
   vtype ab11 = {a[1], b[1]};
   //   return {a0, b0}
   //          {a1, b1}
-  return std::make_pair(Vectorized<T>{ab00}, Vectorized<T>{ab11});
+  return std::make_pair(detail::ZVectorized<T, IsHeaderOnly>{ab00}, detail::ZVectorized<T, IsHeaderOnly>{ab11});
 }
 
-template <typename T, std::enable_if_t<(sizeof(T) == 8), int> = 0>
-std::pair<Vectorized<T>, Vectorized<T>> inline inner_deinterleave2(
-    const Vectorized<T>& a,
-    const Vectorized<T>& b) {
+template <typename T, bool IsHeaderOnly, std::enable_if_t<(sizeof(T) == 8), int> = 0>
+std::pair<detail::ZVectorized<T, IsHeaderOnly>, detail::ZVectorized<T, IsHeaderOnly>> inline inner_deinterleave2(
+    const detail::ZVectorized<T, IsHeaderOnly>& a,
+    const detail::ZVectorized<T, IsHeaderOnly>& b) {
   // inputs:
   //   a = {a0, b0}
   //   b = {a1, b1}
-  using vtype = typename Vectorized<T>::vtype;
+  using vtype = typename detail::ZVectorized<T, IsHeaderOnly>::vtype;
   vtype aa01 = {a[0], b[0]};
   vtype bb01 = {a[1], b[1]};
 
   // swap lanes:
   //   return {a0, a1}
   //          {b0, b1}
-  return std::make_pair(Vectorized<T>{aa01}, Vectorized<T>{bb01});
+  return std::make_pair(detail::ZVectorized<T, IsHeaderOnly>{aa01}, detail::ZVectorized<T, IsHeaderOnly>{bb01});
 }
 
-template <typename T, std::enable_if_t<(sizeof(T) == 4), int> = 0>
-std::pair<Vectorized<T>, Vectorized<T>> inline inner_interleave2(
-    const Vectorized<T>& a,
-    const Vectorized<T>& b) {
+template <typename T, bool IsHeaderOnly, std::enable_if_t<(sizeof(T) == 4), int> = 0>
+std::pair<detail::ZVectorized<T, IsHeaderOnly>, detail::ZVectorized<T, IsHeaderOnly>> inline inner_interleave2(
+    const detail::ZVectorized<T, IsHeaderOnly>& a,
+    const detail::ZVectorized<T, IsHeaderOnly>& b) {
   // inputs:
   //   a = {a0, a1, a2, a3}
   //   b = {b0, b1, b2, b3}
-  using vtype = typename Vectorized<T>::vtype;
+  using vtype = typename detail::ZVectorized<T, IsHeaderOnly>::vtype;
   vtype ab0011 = vec_mergeh(a.vec(), b.vec());
   vtype ab2233 = vec_mergel(a.vec(), b.vec());
   // group cols crossing lanes:
   //   return {a0, b0, a1, b1}
   //          {a2, b2, a3, b3}
 
-  return std::make_pair(Vectorized<T>{ab0011}, Vectorized<T>{ab2233});
+  return std::make_pair(detail::ZVectorized<T, IsHeaderOnly>{ab0011}, detail::ZVectorized<T, IsHeaderOnly>{ab2233});
 }
 
-template <typename T, std::enable_if_t<(sizeof(T) == 4), int> = 0>
-std::pair<Vectorized<T>, Vectorized<T>> inline inner_deinterleave2(
-    const Vectorized<T>& a,
-    const Vectorized<T>& b) {
+template <typename T, bool IsHeaderOnly, std::enable_if_t<(sizeof(T) == 4), int> = 0>
+std::pair<detail::ZVectorized<T, IsHeaderOnly>, detail::ZVectorized<T, IsHeaderOnly>> inline inner_deinterleave2(
+    const detail::ZVectorized<T, IsHeaderOnly>& a,
+    const detail::ZVectorized<T, IsHeaderOnly>& b) {
   // inputs:
   //   a = {a0, b0, a1, b1}
   //   b = {a2, b2, a3, b3}
-  using vtype = typename Vectorized<T>::vtype;
+  using vtype = typename detail::ZVectorized<T, IsHeaderOnly>::vtype;
   // {a0,a2,b0,b2} {a1,a3,b1,b3}
   vtype a0a2b0b2 = vec_mergeh(a.vec(), b.vec());
   vtype a1a3b1b3 = vec_mergel(a.vec(), b.vec());
@@ -2532,7 +2916,21 @@ std::pair<Vectorized<T>, Vectorized<T>> inline inner_deinterleave2(
   //   return {a0, a1, a2, a3}
   //          {b0, b1, b2, b3}
 
-  return std::make_pair(Vectorized<T>{aa0123}, Vectorized<T>{bb0123});
+  return std::make_pair(detail::ZVectorized<T, IsHeaderOnly>{aa0123}, detail::ZVectorized<T, IsHeaderOnly>{bb0123});
+}
+
+template <typename T>
+inline auto interleave2(
+    const detail::ZVectorized<T, true>& a,
+    const detail::ZVectorized<T, true>& b) {
+  return inner_interleave2(a, b);
+}
+
+template <typename T>
+inline auto deinterleave2(
+    const detail::ZVectorized<T, true>& a,
+    const detail::ZVectorized<T, true>& b) {
+  return inner_deinterleave2(a, b);
 }
 
 template <>
@@ -2589,32 +2987,41 @@ std::pair<Vectorized<int64_t>, Vectorized<int64_t>> inline deinterleave2<
   return inner_deinterleave2<int64_t>(a, b);
 }
 
-template <typename T>
-std::enable_if_t<
-    std::is_same_v<T, uint8_t>,
-    at::vec::Vectorized<
-        float>> inline convert_int8_to_float(const Vectorized<T>& src) {
-  // Note: this function only convert inputs number of elements equal to
-  // at::vec::Vectorized<float>.size() Only handle first 64 bits
-  auto vec_int = src.to_vec_float_helper();
+template <typename T, bool IsHeaderOnly>
+  requires std::is_same_v<T, uint8_t>
+inline detail::ZVectorized<float, IsHeaderOnly> convert_int8_to_float(
+    const detail::ZVectorized<T, IsHeaderOnly>& src) {
+  // Only convert the first 64 bits of the input vector.
+  return zvec_convert_to_float(src.to_vec_float_helper());
+}
 
-  return zvec_convert_to_float(vec_int);
+template <typename T, bool IsHeaderOnly>
+  requires std::is_same_v<T, uint8_t>
+inline detail::ZVectorized<T, IsHeaderOnly> convert_float_to_int8(
+    const detail::ZVectorized<float, IsHeaderOnly>& src) {
+  constexpr auto min_val = std::numeric_limits<T>::min();
+  constexpr auto max_val = std::numeric_limits<T>::max();
+  using IntVec = detail::ZVectorized<int32_t, IsHeaderOnly>;
+  return clamp(zvec_convert_to_int(src), IntVec(min_val), IntVec(max_val))
+      .to_vec_uint8_helper();
+}
+
+template <typename To, typename From>
+inline detail::ZVectorized<To, true> cast(
+    const detail::ZVectorized<From, true>& src) {
+  return cast_zvector<From, To>(src);
 }
 
 template <typename T>
-std::enable_if_t<
-    std::is_same_v<T, uint8_t>,
-    at::vec::Vectorized<
-        T>> inline convert_float_to_int8(const Vectorized<float>& src) {
-  constexpr auto min_val = std::numeric_limits<T>::min();
-  constexpr auto max_val = std::numeric_limits<T>::max();
+inline auto convert_to_int_of_same_size(
+    const detail::ZVectorized<T, true>& src) {
+  return zvec_convert_to_int(src);
+}
 
-  auto vec_int = clamp(
-      zvec_convert_to_int(src),
-      Vectorized<int32_t>(min_val),
-      Vectorized<int32_t>(max_val));
-
-  return vec_int.to_vec_uint8_helper();
+template <typename T>
+inline auto convert_to_fp_of_same_size(
+    const detail::ZVectorized<T, true>& src) {
+  return zvec_convert_to_float(src);
 }
 
 #undef DEFINE_CLAMP_MAXMIN_FUNCS
