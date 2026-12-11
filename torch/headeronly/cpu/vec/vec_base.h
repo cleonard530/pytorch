@@ -798,16 +798,6 @@ struct Vectorized {
   }
 };
 
-// These AVX-512 specializations still require the ATen backend.
-#if defined(CPU_CAPABILITY_AVX512)
-template <>
-class Vectorized<float>;
-template <>
-class Vectorized<torch::headeronly::BFloat16>;
-template <>
-class Vectorized<torch::headeronly::Half>;
-#endif
-
 template <typename T>
 struct VecBoolType {
   using type = Vectorized<T>;

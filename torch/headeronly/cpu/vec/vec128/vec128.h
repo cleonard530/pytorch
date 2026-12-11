@@ -17,3 +17,7 @@
 
 #include <torch/headeronly/cpu/vec/vec128/vec128_convert.h>
 #endif
+
+#if defined(CPU_CAPABILITY_ZVECTOR)
+#include <torch/headeronly/cpu/vec/vec128/zarch/vec128_zarch.h>
+#endif

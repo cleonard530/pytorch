@@ -7,6 +7,8 @@
 
 // clang-format off
 #include <torch/headeronly/cpu/vec/vec_base.h>
+#include <torch/headeronly/cpu/vec/vec512/vec512_float.h>
+#include <torch/headeronly/cpu/vec/vec512/vec512_bfloat16.h>
 #include <torch/headeronly/cpu/vec/vec512/vec512_float8.h>
 #include <torch/headeronly/cpu/vec/vec512/vec512_double.h>
 #include <torch/headeronly/cpu/vec/vec512/vec512_int.h>
