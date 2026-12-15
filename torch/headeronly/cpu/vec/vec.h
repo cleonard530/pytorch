@@ -59,44 +59,67 @@ using vechold_type = typename VecHoldType<VT>::hold_type;
 HIDDEN_NAMESPACE_BEGIN(torch, headeronly, vec)
 inline namespace CPU_CAPABILITY {
 
-namespace detail {
-
-// Custom math can supply vector method definitions from outside header-only.
-template <typename T>
-concept VectorScalar =
-#if defined(AT_VEC_CUSTOM_MATH)
-    false;
-#else
-    requires { requires ::at::vec::Vectorized<T>::headeronly_vector_tag::value; };
-#endif
-
-} // namespace detail
-
-// ATen supplies additional specializations that are outside this API.
-template <detail::VectorScalar T>
-using Vectorized = ::at::vec::Vectorized<T>;
-
-template <detail::VectorScalar T, int N>
-using VectorizedN = ::at::vec::VectorizedN<T, N>;
-
-template <detail::VectorScalar T>
+template <detail::HeaderOnlyVectorScalar T>
 inline Vectorized<T> maximum(const Vectorized<T>& a, const Vectorized<T>& b) {
-  return ::at::vec::maximum(a, b);
+  return at::vec::maximum(a, b);
 }
 
-template <detail::VectorScalar T>
+template <detail::HeaderOnlyVectorScalar T>
 inline Vectorized<T> minimum(const Vectorized<T>& a, const Vectorized<T>& b) {
-  return ::at::vec::minimum(a, b);
+  return at::vec::minimum(a, b);
 }
 
-template <detail::VectorScalar T>
+template <detail::HeaderOnlyVectorScalar T>
 inline Vectorized<T> clamp_min(const Vectorized<T>& a, const Vectorized<T>& b) {
-  return ::at::vec::clamp_min(a, b);
+  return at::vec::clamp_min(a, b);
 }
 
-template <detail::VectorScalar To, detail::VectorScalar From>
-inline Vectorized<To> convert(const Vectorized<From>& src) {
-  return ::at::vec::convert<To>(src);
+template <detail::HeaderOnlyVectorScalar To, detail::HeaderOnlyVectorScalar From>
+inline void convert(const From* src, To* dst, int64_t count) {
+  at::vec::convert(src, dst, count);
+}
+
+template <detail::HeaderOnlyVectorScalar To, detail::HeaderOnlyVectorScalar From>
+inline Vectorized<To> cast(const Vectorized<From>& src) {
+  return at::vec::cast<To>(src);
+}
+
+template <detail::HeaderOnlyVectorScalar T>
+inline auto convert_to_int_of_same_size(const Vectorized<T>& src) {
+  return at::vec::convert_to_int_of_same_size(src);
+}
+
+template <int64_t Scale = 1, detail::HeaderOnlyVectorScalar T>
+inline Vectorized<T> mask_gather(
+    const Vectorized<T>& src,
+    const T* base_addr,
+    const Vectorized<int_same_size_t<T>>& index,
+    const Vectorized<T>& mask) {
+  return at::vec::mask_gather<Scale>(src, base_addr, index, mask);
+}
+
+template <detail::HeaderOnlyVectorScalar T>
+inline Vectorized<T> fmadd(
+    const Vectorized<T>& a,
+    const Vectorized<T>& b,
+    const Vectorized<T>& c) {
+  return at::vec::fmadd(a, b, c);
+}
+
+template <detail::HeaderOnlyVectorScalar T, int N>
+inline VectorizedN<T, N> fmadd(
+    const VectorizedN<T, N>& a,
+    const VectorizedN<T, N>& b,
+    const VectorizedN<T, N>& c) {
+  return at::vec::fmadd(a, b, c);
+}
+
+template <detail::HeaderOnlyVectorScalar T>
+inline Vectorized<T> fmsub(
+    const Vectorized<T>& a,
+    const Vectorized<T>& b,
+    const Vectorized<T>& c) {
+  return at::vec::fmsub(a, b, c);
 }
 
 } // namespace CPU_CAPABILITY

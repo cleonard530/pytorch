@@ -189,8 +189,7 @@ std::pair<Vectorized<float>, Vectorized<float>> inline interleave2<float>(
 template <>
 std::pair<
     Vectorized<torch::headeronly::BFloat16>,
-    Vectorized<torch::headeronly::BFloat16>> inline interleave2<torch::headeronly::
-                                                      torch::headeronly::BFloat16>(
+    Vectorized<torch::headeronly::BFloat16>> inline interleave2<torch::headeronly::BFloat16>(
     const Vectorized<torch::headeronly::BFloat16>& a,
     const Vectorized<torch::headeronly::BFloat16>& b) {
   // inputs:
@@ -240,8 +239,7 @@ std::pair<Vectorized<float>, Vectorized<float>> inline deinterleave2<float>(
 template <>
 std::pair<
     Vectorized<torch::headeronly::BFloat16>,
-    Vectorized<torch::headeronly::BFloat16>> inline deinterleave2<torch::headeronly::
-                                                        torch::headeronly::BFloat16>(
+    Vectorized<torch::headeronly::BFloat16>> inline deinterleave2<torch::headeronly::BFloat16>(
     const Vectorized<torch::headeronly::BFloat16>& a,
     const Vectorized<torch::headeronly::BFloat16>& b) {
   // inputs:

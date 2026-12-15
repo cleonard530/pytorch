@@ -695,3 +695,18 @@ inline Vectorized<torch::headeronly::Float8_e5m2> Vectorized<torch::headeronly::
 
 } // namespace CPU_CAPABILITY
 } // namespace at::vec
+
+#if defined(CPU_CAPABILITY_AVX512) && !defined(_MSC_VER)
+HIDDEN_NAMESPACE_BEGIN(torch, headeronly, vec)
+inline namespace CPU_CAPABILITY {
+
+using at::vec::cvtfp8e4m3_fp32;
+using at::vec::cvtfp8e5m2_fp32;
+using at::vec::fp32_to_fp8e4m3_scalar;
+using at::vec::fp32_to_fp8e5m2_scalar;
+using at::vec::fp8e4m3_to_fp32_scalar;
+using at::vec::fp8e5m2_to_fp32_scalar;
+
+} // namespace CPU_CAPABILITY
+HIDDEN_NAMESPACE_END(torch, headeronly, vec)
+#endif

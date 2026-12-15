@@ -198,7 +198,6 @@ struct Vectorized {
   __at_align__ std::array<T, VECTOR_WIDTH / sizeof(T)> values{};
 
  public:
-#if !defined(CPU_CAPABILITY_ZVECTOR)
   using headeronly_vector_tag = std::bool_constant<
       std::is_integral_v<T> || std::is_same_v<T, float> ||
       std::is_same_v<T, double> || std::is_same_v<T, torch::headeronly::Half> ||
@@ -208,7 +207,6 @@ struct Vectorized {
       std::is_same_v<T, torch::headeronly::complex<double>>
 #endif
       >;
-#endif
 
   using value_type = T;
   using size_type = int;
@@ -1622,7 +1620,39 @@ std::ostream& operator<<(std::ostream& stream, const Vectorized<T>& vec) {
   return stream;
 }
 
+template <typename T, int N>
+class VectorizedN;
+
 } // namespace at::vec::inline CPU_CAPABILITY
+
+HIDDEN_NAMESPACE_BEGIN(torch, headeronly, vec)
+inline namespace CPU_CAPABILITY {
+
+namespace detail {
+
+// Custom math can supply vector method definitions from outside header-only.
+template <typename T>
+concept HeaderOnlyVectorScalar =
+#if defined(AT_VEC_CUSTOM_MATH)
+    false;
+#else
+    requires { requires at::vec::Vectorized<T>::headeronly_vector_tag::value; };
+#endif
+
+} // namespace detail
+
+// ATen supplies additional specializations that are outside this API.
+template <detail::HeaderOnlyVectorScalar T>
+using Vectorized = at::vec::Vectorized<T>;
+
+template <detail::HeaderOnlyVectorScalar T, int N>
+using VectorizedN = at::vec::VectorizedN<T, N>;
+
+using at::vec::int_same_size_t;
+using at::vec::is_reduced_floating_point_v;
+
+} // namespace CPU_CAPABILITY
+HIDDEN_NAMESPACE_END(torch, headeronly, vec)
 
 // additional headers for more operations that depend on vec_base
 #include <torch/headeronly/cpu/vec/vec_convert.h>
